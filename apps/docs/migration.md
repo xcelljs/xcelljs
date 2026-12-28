@@ -124,7 +124,8 @@ The examples of the ExcelJS README run as tests in this repository.
 
 **Edits that would break the file** are refused as well, where ExcelJS writes them:
 merges that overlap, a value inside the range an array formula fills, a value in a
-table's header that is not the column's name, removing a table that formulas name.
+table's header that is not the column's name, removing a table that formulas name,
+a formula with a parenthesis, a bracket or a quote left open.
 
 ## What behaves differently
 

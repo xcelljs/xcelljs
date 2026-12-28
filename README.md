@@ -17,13 +17,16 @@ English | [한국어](README.ko.md)
 
 Zero-dependency TypeScript library for reading, writing and streaming Excel workbooks — **without breaking them**.
 
+**Coming from ExcelJS?** `@xcelljs/compat` has the ExcelJS 4.4.0 API, so for most code the import is the whole change,
+and a codemod makes that change for you. See [Moving from ExcelJS](apps/docs/migration.md).
+
 - **Excel only, done right** — xlsx / xlsm / xltx / xltm, plus CSV
 - **Never lose data** — unmodelled parts are preserved on round-trip
 - **Never emit a file Excel has to repair** — write-time validation
 - **One model for streaming and in-memory** — the same cells, styles and references; a stream only goes forward, so rows already written cannot be edited
 - **Zero dependencies** — nothing comes with it. `@xcelljs/compat` and `@xcelljs/cli` need only `@xcelljs/core`; the one exception is `@xcelljs/codemod`, a development tool that uses TypeScript to read your code
 - **Runs anywhere** — Node.js, Bun, Deno, browsers and edge runtimes
-- **Migrate from ExcelJS** — via `@xcelljs/compat`
+- **Migrate from ExcelJS** — keep your code with `@xcelljs/compat`, and move to the new API when it suits you
 
 ## Compared with ExcelJS
 

@@ -16,6 +16,7 @@ import type { Patch } from './input';
 import { SpreadsheetDocument } from '../codec/spreadsheet';
 import { checkExcelName } from '../codec/tables';
 import { readCsvRows } from '../csv';
+import { checkClosed } from '../model/formula';
 import { OpcPackage } from '../opc';
 import { XcellError } from '../util/errors';
 import { assertXmlText } from '../xml';
@@ -225,8 +226,9 @@ export class Workbook {
 
   /**
    * Gives a name a formula, as Excel's Name Manager does. The formula is
-   * written as it is given, without a leading `=` and without xcelljs
-   * reading it: `'Data'!$A$1`, `Data!$A$1:$B$2,Data!$D$1`, `0.07`.
+   * written as it is given, without a leading `=`: `'Data'!$A$1`,
+   * `Data!$A$1:$B$2,Data!$D$1`, `0.07`. xcelljs reads no more of it than
+   * whether its quotes, brackets and parentheses are closed.
    *
    * A name belongs to one sheet when `sheet` names one, and to the whole
    * workbook otherwise; the two are different names, as they are in
@@ -259,6 +261,7 @@ export class Workbook {
         `the name "${name}" needs a formula, like 'Data'!$A$1`,
       );
     assertXmlText(written);
+    checkClosed(written);
     return written;
   }
 
