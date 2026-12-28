@@ -51,24 +51,6 @@ package (`exceljs/dist/es5`), mocks (`jest.mock('exceljs')`), `declare module
 
 ## What to change by hand
 
-**Files.** Compat has no file system under it, so that it runs in a browser too.
-`readFile` and `writeFile` do not exist; read and write streams or bytes:
-
-```js
-import { createReadStream, createWriteStream } from 'node:fs';
-import { readFile, writeFile } from 'node:fs/promises';
-
-await wb.xlsx.read(createReadStream('in.xlsx')); // or
-await wb.xlsx.load(await readFile('in.xlsx'));
-
-await wb.xlsx.write(createWriteStream('out.xlsx')); // or
-await writeFile('out.xlsx', await wb.xlsx.writeBuffer());
-```
-
-The same goes for `csv.readFile` and `csv.writeFile` (`csv.read`, `csv.write`,
-`csv.writeBuffer`), a picture's `filename` (give its `buffer`), and `filename` on a
-streaming writer (give its `stream`).
-
 **Bytes.** `writeBuffer()` gives a `Uint8Array`, not a Node.js `Buffer`. Where a
 `Buffer` is needed: `Buffer.from(await wb.xlsx.writeBuffer())`.
 
@@ -90,17 +72,18 @@ addresses, not objects.
 
 ## What works
 
-| Area                   | State                                                                                                                               |
-| ---------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
-| Workbooks              | Properties, calculation properties, views, defined names, `eachSheet`, renaming and removing sheets; `model` can be read            |
-| Worksheets             | Properties, views, page setup, headers and footers, page breaks, protection, autofilter; `model` can be read                        |
-| Rows and columns       | Values, sizes, hiding, grouping, `eachRow`, `eachCell`, `spliceRows`, `spliceColumns`, `insertRow(s)`, `duplicateRow`, `row.splice` |
-| Cells                  | Every value type, styles, merges, notes with their boxes, hyperlinks, names, data validation, shared and array formulas             |
-| Tables                 | Adding, reading, renaming and removing; rows and columns; totals and header rows; filter buttons; styles                            |
-| Conditional formatting | Adding, reading and removing, the Excel 2010 rules (`x14`) too                                                                      |
-| Pictures               | Over cells, behind the cells, with hyperlinks                                                                                       |
-| CSV                    | `read`, `write`, `writeBuffer` with `map`, `dateFormats`, `dateFormat`, `parserOptions` and `formatterOptions`                      |
-| Streaming              | `stream.xlsx.WorkbookWriter` and `stream.xlsx.WorkbookReader`                                                                       |
+| Area                   | State                                                                                                                                   |
+| ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| Files                  | `xlsx.readFile`, `writeFile`, `load`, `read`, `write` and `writeBuffer`                                                                 |
+| Workbooks              | Properties, calculation properties, views, defined names, `eachSheet`, renaming and removing sheets; `model` can be read                |
+| Worksheets             | Properties, views, page setup, headers and footers, page breaks, protection, autofilter; `model` can be read                            |
+| Rows and columns       | Values, sizes, hiding, grouping, `eachRow`, `eachCell`, `spliceRows`, `spliceColumns`, `insertRow(s)`, `duplicateRow`, `row.splice`     |
+| Cells                  | Every value type, styles, merges, notes with their boxes, hyperlinks, names, data validation, shared and array formulas                 |
+| Tables                 | Adding, reading, renaming and removing; rows and columns; totals and header rows; filter buttons; styles                                |
+| Conditional formatting | Adding, reading and removing, the Excel 2010 rules (`x14`) too                                                                          |
+| Pictures               | Over cells, behind the cells, with hyperlinks                                                                                           |
+| CSV                    | `readFile`, `writeFile`, `read`, `write`, `writeBuffer` with `map`, `dateFormats`, `dateFormat`, `parserOptions` and `formatterOptions` |
+| Streaming              | `stream.xlsx.WorkbookWriter` and `stream.xlsx.WorkbookReader`                                                                           |
 
 The examples of the ExcelJS README run as tests in this repository.
 
@@ -131,11 +114,10 @@ The examples of the ExcelJS README run as tests in this repository.
   table is wide.
 - `ws.addImage(id, 'B2')`. For a picture at one cell give `{ tl, ext }`; a range
   covers two cells or more.
-- A streaming writer takes no `outlineLevel` on its rows, no `filename`, and of `zip`
-  only `forceZip64`. As in ExcelJS, it has no `addTable`, `addImage` or
-  `spliceRows`.
-- A streaming reader takes no file name, and no `'emit'` for `hyperlinks` or
-  `entries`.
+- A streaming writer takes no `outlineLevel` on its rows, and of `zip` only
+  `forceZip64`. As in ExcelJS, it has no `addTable`, `addImage` or `spliceRows`.
+- A streaming reader takes no `'emit'` for `hyperlinks` or `entries`.
+- `encoding` for `csv.writeFile`, unless it is UTF-8.
 - `escapeFormulas` for CSV, which only xcelljs itself has
   ([how](#csv)).
 - Values no file can hold: `NaN`, and text cut in the middle of an emoji.
@@ -145,6 +127,17 @@ merges that overlap, a value inside the range an array formula fills, a value in
 table's header that is not the column's name, removing a table that formulas name.
 
 ## What behaves differently
+
+### Files
+
+- **A file can be named where there is a file system**: in `readFile` and
+  `writeFile`, as the `filename` of a picture or a streaming writer, and to a
+  streaming reader. In a browser that throws an error, which says what to use
+  instead: the bytes or a stream.
+- **`writeFile` keeps the file that is there** when the workbook cannot be written.
+  ExcelJS has emptied it by then.
+- **`addImage` reads the `filename` at once**, and throws if it is not there. ExcelJS
+  reads it when the workbook is written.
 
 ### Rows, columns and sheets
 

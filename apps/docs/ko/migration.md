@@ -50,23 +50,6 @@ npx -p @xcelljs/codemod xcell-codemod --check . # 파일을 수정하지 않고 
 
 ## 직접 수정할 코드 {#what-to-change-by-hand}
 
-**파일 입출력.** compat은 브라우저에서도 동작해야 하므로 파일 시스템을 사용하지 않습니다. `readFile`과
-`writeFile` 대신 스트림이나 바이트 배열을 사용하세요.
-
-```js
-import { createReadStream, createWriteStream } from 'node:fs';
-import { readFile, writeFile } from 'node:fs/promises';
-
-await wb.xlsx.read(createReadStream('in.xlsx')); // 또는
-await wb.xlsx.load(await readFile('in.xlsx'));
-
-await wb.xlsx.write(createWriteStream('out.xlsx')); // 또는
-await writeFile('out.xlsx', await wb.xlsx.writeBuffer());
-```
-
-같은 이유로 `csv.readFile`과 `csv.writeFile`은 `csv.read`, `csv.write`, `csv.writeBuffer`로, 이미지의
-`filename`은 `buffer`로, 스트리밍 쓰기의 `filename`은 `stream`으로 바꿔야 합니다.
-
 **반환 타입.** `writeBuffer()`는 Node.js의 `Buffer`가 아닌 `Uint8Array`를 반환합니다. `Buffer`가 필요하면
 `Buffer.from(await wb.xlsx.writeBuffer())`로 변환하세요.
 
@@ -87,17 +70,18 @@ cell.font = { ...cell.font, bold: true }; // cell.font.bold = true는 사용할 
 
 ## 지원하는 기능 {#what-works}
 
-| 영역        | 지원 범위                                                                                                                    |
-| ----------- | ---------------------------------------------------------------------------------------------------------------------------- |
-| 워크북      | 속성, 계산 속성, 보기, 정의된 이름, `eachSheet`, 시트 이름 변경과 삭제. `model`은 읽기만 가능                                |
-| 워크시트    | 속성, 보기, 페이지 설정, 머리글과 바닥글, 페이지 나누기, 보호, 자동 필터. `model`은 읽기만 가능                              |
-| 행과 열     | 값, 크기, 숨기기, 그룹화, `eachRow`, `eachCell`, `spliceRows`, `spliceColumns`, `insertRow(s)`, `duplicateRow`, `row.splice` |
-| 셀          | 모든 값 유형, 스타일, 병합, 메모와 메모 상자, 하이퍼링크, 이름, 데이터 유효성 검사, 공유 수식과 배열 수식                    |
-| 표          | 추가, 읽기, 이름 변경, 삭제, 행과 열, 요약 행과 머리글 행, 필터 단추, 스타일                                                 |
-| 조건부 서식 | 추가, 읽기, 삭제. Excel 2010 규칙(`x14`)도 포함                                                                              |
-| 이미지      | 셀 위 배치, 시트 배경, 하이퍼링크                                                                                            |
-| CSV         | `read`, `write`, `writeBuffer`와 `map`, `dateFormats`, `dateFormat`, `parserOptions`, `formatterOptions`                     |
-| 스트리밍    | `stream.xlsx.WorkbookWriter`와 `stream.xlsx.WorkbookReader`                                                                  |
+| 영역        | 지원 범위                                                                                                                         |
+| ----------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| 파일        | `xlsx.readFile`, `writeFile`, `load`, `read`, `write`, `writeBuffer`                                                              |
+| 워크북      | 속성, 계산 속성, 보기, 정의된 이름, `eachSheet`, 시트 이름 변경과 삭제. `model`은 읽기만 가능                                     |
+| 워크시트    | 속성, 보기, 페이지 설정, 머리글과 바닥글, 페이지 나누기, 보호, 자동 필터. `model`은 읽기만 가능                                   |
+| 행과 열     | 값, 크기, 숨기기, 그룹화, `eachRow`, `eachCell`, `spliceRows`, `spliceColumns`, `insertRow(s)`, `duplicateRow`, `row.splice`      |
+| 셀          | 모든 값 유형, 스타일, 병합, 메모와 메모 상자, 하이퍼링크, 이름, 데이터 유효성 검사, 공유 수식과 배열 수식                         |
+| 표          | 추가, 읽기, 이름 변경, 삭제, 행과 열, 요약 행과 머리글 행, 필터 단추, 스타일                                                      |
+| 조건부 서식 | 추가, 읽기, 삭제. Excel 2010 규칙(`x14`)도 포함                                                                                   |
+| 이미지      | 셀 위 배치, 시트 배경, 하이퍼링크                                                                                                 |
+| CSV         | `readFile`, `writeFile`, `read`, `write`, `writeBuffer`와 `map`, `dateFormats`, `dateFormat`, `parserOptions`, `formatterOptions` |
+| 스트리밍    | `stream.xlsx.WorkbookWriter`와 `stream.xlsx.WorkbookReader`                                                                       |
 
 ExcelJS README의 예제가 compat에서도 동작하는지 테스트로 확인하고 있습니다.
 
@@ -127,9 +111,10 @@ ExcelJS README의 예제가 compat에서도 동작하는지 테스트로 확인�
 - 데이터 행이 없는 표(Excel에서 열리지 않습니다)와 표의 열보다 값이 많은 행.
 - `ws.addImage(id, 'B2')`처럼 셀 하나만 지정한 이미지. 이미지를 셀 하나에 배치하려면 `{ tl, ext }`를
   사용하세요. 범위로 지정할 때는 두 셀 이상이어야 합니다.
-- 스트리밍 쓰기에서 행의 `outlineLevel`과 `filename`. `zip` 옵션은 `forceZip64`만 지원합니다. ExcelJS와
+- 스트리밍 쓰기에서 행의 `outlineLevel`. `zip` 옵션은 `forceZip64`만 지원합니다. ExcelJS와
   마찬가지로 `addTable`, `addImage`, `spliceRows`는 없습니다.
-- 스트리밍 읽기에서 파일 이름 입력, 그리고 `hyperlinks`와 `entries` 옵션의 `'emit'` 값.
+- 스트리밍 읽기에서 `hyperlinks`와 `entries` 옵션의 `'emit'` 값.
+- UTF-8이 아닌 `csv.writeFile`의 `encoding`.
 - CSV의 `escapeFormulas`. xcelljs 코어에서만 지원합니다([사용 방법](#csv)).
 - `NaN`이나 이모지 중간에서 잘린 문자열처럼 파일에 저장할 수 없는 값.
 
@@ -138,6 +123,16 @@ ExcelJS README의 예제가 compat에서도 동작하는지 테스트로 확인�
 여기에 해당합니다.
 
 ## 동작이 다른 부분 {#what-behaves-differently}
+
+### 파일 입출력 {#files}
+
+- **파일 경로는 파일 시스템이 있는 환경에서만 사용할 수 있습니다.** `readFile`과 `writeFile`, 이미지와 스트리밍
+  쓰기의 `filename`, 스트리밍 읽기에 넘기는 경로가 모두 해당합니다. 브라우저에서 사용하면 오류가 발생하며, 대신
+  쓸 수 있는 방법(바이트 배열이나 스트림)을 오류 메시지로 알려 줍니다.
+- **저장에 실패해도 `writeFile`은 기존 파일을 지우지 않습니다.** 워크북을 저장할 수 없을 때 ExcelJS에서는 기존
+  파일이 이미 비워진 상태가 됩니다.
+- **`addImage`는 `filename`의 파일을 바로 읽습니다.** 파일이 없으면 그 자리에서 오류가 발생합니다. ExcelJS는
+  워크북을 저장할 때 읽습니다.
 
 ### 행, 열, 시트 {#rows-columns-and-sheets}
 
