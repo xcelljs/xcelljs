@@ -6,6 +6,9 @@ hero:
   name: xcelljs
   text: Excel workbooks, without breaking them
   tagline: Read, edit, write and stream .xlsx files and CSV in TypeScript. No dependencies.
+  image:
+    src: /logo.svg
+    alt: ''
   actions:
     - theme: brand
       text: Get started

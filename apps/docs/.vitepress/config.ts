@@ -167,8 +167,10 @@ export default defineConfig({
   base: BASE,
   sitemap: { hostname: `https://xcelljs.github.io${BASE}` },
   srcExclude: ['status.md', 'ko/status.md'],
-  // Korean breaks lines between words, not inside them.
   head: [
+    ['link', { rel: 'icon', type: 'image/svg+xml', href: `${BASE}logo.svg` }],
+    ['link', { rel: 'apple-touch-icon', href: `${BASE}apple-touch-icon.png` }],
+    // Korean breaks lines between words, not inside them.
     [
       'style',
       {},
@@ -313,6 +315,7 @@ export default defineConfig({
     ],
   },
   themeConfig: {
+    logo: '/logo.svg',
     socialLinks: [
       {
         icon: 'github',
