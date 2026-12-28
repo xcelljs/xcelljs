@@ -192,7 +192,7 @@ export default defineConfig({
       label: '한국어',
       lang: 'ko',
       description:
-        '원본을 망가뜨리지 않고 Excel 파일을 읽고, 편집하고, 저장하는 TypeScript 라이브러리. ExcelJS 호환 API로 기존 코드를 쉽게 옮길 수 있습니다.',
+        'Excel 파일을 읽고, 편집하고, 저장하는 TypeScript 라이브러리. 바꾼 곳만 바뀌고 차트와 매크로는 그대로 남습니다. ExcelJS 코드도 쉽게 옮길 수 있습니다.',
       themeConfig: {
         ...menus(KOREAN),
         footer: { message: 'MIT 라이선스로 배포됩니다.' },

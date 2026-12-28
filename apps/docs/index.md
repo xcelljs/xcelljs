@@ -1,11 +1,11 @@
 ---
 layout: home
 title: xcelljs
-titleTemplate: Excel workbooks without breaking them
+titleTemplate: Edit the cell. Keep the file.
 hero:
   name: xcelljs
-  text: Excel workbooks, without breaking them
-  tagline: Read, edit, write and stream .xlsx files and CSV in TypeScript. No dependencies, and an ExcelJS-compatible API for the code you have.
+  text: Edit the cell.<br>Keep the file.
+  tagline: Read, edit and write Excel workbooks in TypeScript. Charts and macros stay as they were, and your ExcelJS code moves over.
   image:
     src: /logo.svg
     alt: ''

@@ -1,11 +1,11 @@
 ---
 layout: home
 title: xcelljs
-titleTemplate: 원본을 지키는 Excel 라이브러리
+titleTemplate: 바꾼 곳만 바뀌는 Excel
 hero:
   name: xcelljs
-  text: 원본을 망가뜨리지 않는 Excel 라이브러리
-  tagline: TypeScript로 .xlsx와 CSV 파일을 읽고, 편집하고, 저장하세요. 의존성이 없고, ExcelJS 코드도 쉽게 옮길 수 있습니다.
+  text: 바꾼 곳만 바뀌는 Excel
+  tagline: TypeScript로 Excel 파일을 읽고, 편집하고, 저장하세요. 차트와 매크로는 그대로 남고, ExcelJS 코드도 쉽게 옮길 수 있습니다.
   image:
     src: /logo.svg
     alt: ''
