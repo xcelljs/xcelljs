@@ -3,6 +3,9 @@
 Read, edit, write and stream Excel workbooks (`.xlsx`, `.xlsm`, `.xltx`, `.xltm`) and CSV in TypeScript, **without
 breaking them**. No runtime dependencies. Runs in Node.js, Bun, Deno, browsers and edge runtimes.
 
+**Coming from ExcelJS?** [`@xcelljs/compat`](https://www.npmjs.com/package/@xcelljs/compat) has its API, so for most code
+the import is the whole change: [Moving from ExcelJS](https://xcelljs.github.io/xcelljs/migration).
+
 **[Documentation](https://xcelljs.github.io/xcelljs/)** · **[Demo](https://xcelljs.github.io/xcelljs/demo)** · **[한국어](https://xcelljs.github.io/xcelljs/ko/)**
 
 > **This is an early release.** xcelljs has not had much testing in the field yet, which is why it is 0.x. The files it

@@ -1,7 +1,7 @@
 {
   "name": "@xcelljs/core",
   "version": "0.1.1",
-  "description": "Zero-dependency TypeScript library for reading, writing and streaming Excel workbooks without breaking them.",
+  "description": "Zero-dependency TypeScript library for reading, writing and streaming Excel workbooks without breaking them. ExcelJS code moves over with @xcelljs/compat.",
   "keywords": [
     "excel",
     "xlsx",
@@ -12,7 +12,8 @@
     "csv",
     "stream",
     "typescript",
-    "zero-dependency"
+    "zero-dependency",
+    "exceljs"
   ],
   "homepage": "https://xcelljs.github.io/xcelljs/",
   "bugs": {

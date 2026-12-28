@@ -17,13 +17,17 @@
 
 Excel 워크북을 **망가뜨리지 않고** 읽고, 쓰고, 스트리밍하는 TypeScript 라이브러리입니다.
 
+**ExcelJS를 쓰고 계신가요?** `@xcelljs/compat`이 ExcelJS 4.4.0의 API를 제공하므로, 대부분의 코드는 import만 바꾸면
+그대로 동작합니다. import를 자동으로 바꿔 주는 codemod도 있습니다. 자세한 내용은
+[ExcelJS 마이그레이션](apps/docs/ko/migration.md)을 참고하세요.
+
 - **Excel만, 제대로** — xlsx / xlsm / xltx / xltm, 그리고 CSV
 - **데이터를 잃지 않습니다** — 모델에 없는 파트도 읽고 다시 쓸 때 그대로 남습니다
 - **Excel이 복구해야 하는 파일을 쓰지 않습니다** — 쓰기 전에 검사합니다
 - **스트리밍과 메모리 방식이 같은 모델을 씁니다** — 셀, 스타일, 참조를 똑같이 다룹니다. 다만 스트리밍은 앞으로만 가므로 이미 쓴 행을 고치거나 사이에 행을 넣을 수 없습니다
 - **의존성 없음** — 함께 설치되는 패키지가 없습니다. `@xcelljs/compat`과 `@xcelljs/cli`도 `@xcelljs/core`만 사용합니다. `@xcelljs/codemod`만 예외로, 코드를 분석하는 데 TypeScript를 쓰는 개발용 도구입니다
 - **다양한 실행 환경** — Node.js, Bun, Deno, 브라우저, 엣지 런타임
-- **ExcelJS에서 옮겨 오기** — `@xcelljs/compat`
+- **ExcelJS에서 옮겨 오기** — `@xcelljs/compat`으로 기존 코드를 그대로 쓰다가, 원할 때 새 API로 넘어갈 수 있습니다
 
 ## ExcelJS와 비교
 

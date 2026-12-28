@@ -182,7 +182,7 @@ export default defineConfig({
       label: 'English',
       lang: 'en',
       description:
-        'Read, edit, write and stream Excel workbooks in TypeScript, without breaking them.',
+        'Read, edit, write and stream Excel workbooks in TypeScript, without breaking them. With an ExcelJS-compatible API for moving existing code.',
       themeConfig: {
         ...menus(ENGLISH),
         footer: { message: 'Released under the MIT License.' },
@@ -192,7 +192,7 @@ export default defineConfig({
       label: '한국어',
       lang: 'ko',
       description:
-        '원본을 망가뜨리지 않고 Excel 파일을 읽고, 편집하고, 저장하는 TypeScript 라이브러리',
+        '원본을 망가뜨리지 않고 Excel 파일을 읽고, 편집하고, 저장하는 TypeScript 라이브러리. ExcelJS 호환 API로 기존 코드를 쉽게 옮길 수 있습니다.',
       themeConfig: {
         ...menus(KOREAN),
         footer: { message: 'MIT 라이선스로 배포됩니다.' },
