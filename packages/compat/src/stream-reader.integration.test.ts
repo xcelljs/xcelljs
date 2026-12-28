@@ -724,15 +724,18 @@ describe('what a streamed row holds that a row of its own does not', () => {
     const small = await filled(1_024);
     const big = await filled(4_096);
     await read(small);
-    const one = cpuMillis();
-    expect(await read(small)).toBe(1_024);
-    const taken = cpuMillis() - one;
-    const four = cpuMillis();
+    const apart = cpuMillis();
+    for (let time = 0; time < 4; time++) expect(await read(small)).toBe(1_024);
+    const taken = cpuMillis() - apart;
+    const together = cpuMillis();
     expect(await read(big)).toBe(4_096);
-    // Four times the rows in four times the work, give or take. Keeping
-    // every group's cell to the end put it at about fourteen times
-    // (measured 2026-11-30: 98ms against 1,402ms, now 30ms against
-    // 111ms), since every read of a row walked the cells still held.
-    expect(cpuMillis() - four).toBeLessThan(taken * 8);
+    // The same 4,096 rows either way, so the same work, give or take.
+    // Keeping every group's cell to the end put the big file at about 3.6
+    // times the four small ones (measured 2026-11-30: 1,402ms against four
+    // times 98ms, now 111ms against four times 30ms), since every read of a
+    // row walked the cells still held. One small file is too quick to
+    // measure by: Windows counts CPU time in steps of about 16ms, and it
+    // came to a single one.
+    expect(cpuMillis() - together).toBeLessThan(taken * 2);
   });
 });
