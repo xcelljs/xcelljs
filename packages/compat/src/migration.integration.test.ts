@@ -105,6 +105,10 @@ describe('apps/docs/migration.md', () => {
     ],
     ['a picture over one cell', () => sheet().ws.addImage(0, 'B2')],
     ['NaN', () => (sheet().ws.getCell('A1').value = NaN)],
+    [
+      'a formula left open',
+      () => (sheet().ws.getCell('A1').value = { formula: 'SUM(B1:B9' }),
+    ],
     ['half an emoji', () => (sheet().ws.getCell('A1').value = '\ud83d')],
     [
       'overlapping merges',

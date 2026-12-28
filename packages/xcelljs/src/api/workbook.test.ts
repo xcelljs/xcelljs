@@ -3248,6 +3248,9 @@ describe('the names a workbook gives formulas', () => {
       /no sheet named "Nope"/,
     );
     expect(() => wb.setName('n', '   ')).toThrow(/needs a formula/);
+    expect(() => wb.setName('n', 'SUM(Data!$A$1')).toThrow(
+      /unclosed parenthesis/,
+    );
     expect(() => wb.setName('n', 1 as never)).toThrow(TypeError);
     expect(() => wb.removeName(1 as never)).toThrow(TypeError);
     expect(() => wb.setName('n', 'Data!\u0000')).toThrow(/U\+0000/);

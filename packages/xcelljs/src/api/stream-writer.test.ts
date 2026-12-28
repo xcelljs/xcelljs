@@ -232,6 +232,9 @@ describe('WorkbookWriter names', () => {
       /is a table's name/,
     );
     expect(() => writer.setName('blank', '  ')).toThrow(/needs a formula/);
+    expect(() => writer.setName('open', "'Data!$A$1")).toThrow(
+      /unclosed quoted name/,
+    );
     expect(() => writer.setName('bad', 'Data!$A$1\u0000')).toThrow(/U\+0000/);
     writer.setName('nowhere', 'Gone!$A$1', { sheet: 'Gone' });
     await ws.addRow([1]);

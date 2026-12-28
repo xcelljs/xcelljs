@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { splice } from '../xml';
 import {
+  checkClosed,
   keepsRefAddress,
   refAddresses,
   toDisplayFormula,
@@ -161,7 +162,7 @@ describe('stored formulas', () => {
   });
 
   it('leaves formulas with nothing to store as they are', () => {
-    for (const formula of ['SUM(A1:A9)', 'A1+B1', 'IF(A1>0,"x(",1)', 'SUM(A1'])
+    for (const formula of ['SUM(A1:A9)', 'A1+B1', 'IF(A1>0,"x(",1)'])
       expect(toStoredFormula(formula)).toEqual({ formula, dynamic: false });
     // A function name inside a string only takes the slow path.
     expect(stored('"XLOOKUP(1)"')).toBe('"XLOOKUP(1)"');
@@ -187,6 +188,47 @@ describe('stored formulas', () => {
   });
 });
 
+describe('formulas left open', () => {
+  it.each([
+    ['SUM(B2:B6', 'unclosed parenthesis'],
+    ['SUM((A1+1)*2', 'unclosed parenthesis'],
+    ['SUM(B2:B6))', 'unmatched )'],
+    ['A1)', 'unmatched )'],
+    ['{1,2', 'unclosed brace'],
+    ['{1,2)', 'unmatched )'],
+    ['(1}', 'unmatched }'],
+    ['"abc', 'unclosed string'],
+    ['"a""', 'unclosed string'],
+    ["'Data!A1", 'unclosed quoted name'],
+    ["'It''s!A1", 'unclosed quoted name'],
+    ['Sales[Qty', 'unclosed bracket'],
+    ['Sales[[Qty]', 'unclosed bracket'],
+    ["Sales[Qty']", 'unclosed bracket'],
+    ["Sales[Qty'", 'unclosed bracket'],
+    ['Qty]', 'unmatched ]'],
+  ])('refuses %s', (formula, what) => {
+    const said = `formula has an ${what}: ${formula}`;
+    expect(() => checkClosed(formula)).toThrow(said);
+    expect(() => toStoredFormula(formula)).toThrow(said);
+  });
+
+  it.each([
+    'A1+1',
+    'SUM(B2:B6)',
+    '"("&A1&")"',
+    '"a""(b"',
+    '"it\'s"',
+    "'My (old) sheet'!A1",
+    "'It''s [1'!A1",
+    '[1]Data!$A$1+SUM({1,2;3,4})',
+    'Sales[[#This Row],[Qty (kg]]*2',
+    "Sales['[Qty']]",
+    'Sales[5" pipe]',
+  ])('lets %s through', (formula) => {
+    expect(() => checkClosed(formula)).not.toThrow();
+  });
+});
+
 describe('displayed formulas', () => {
   it.each([
     ['_xlfn.XLOOKUP(3,B1:B5,C1:C5)', 'XLOOKUP(3,B1:B5,C1:C5)'],
@@ -203,6 +245,14 @@ describe('displayed formulas', () => {
     ['A1+1', 'A1+1'],
   ])('%s → %s', (input, output) => {
     expect(toDisplayFormula(input)).toBe(output);
+  });
+
+  // A file may hold one: nothing checks a formula that is only read.
+  it.each([
+    ['_xlfn.XLOOKUP(A1', /unclosed parenthesis/],
+    ['_xlfn.XLOOKUP(A1))', /unmatched \)/],
+  ])('refuses to show %s', (formula, error) => {
+    expect(() => toDisplayFormula(formula)).toThrow(error);
   });
 
   it('shows @ and # only where they read back the same', () => {

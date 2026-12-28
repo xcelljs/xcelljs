@@ -67,7 +67,7 @@ import {
   formatRange,
   parseAddress,
 } from '../model/address';
-import { keepsRefAddress } from '../model/formula';
+import { checkClosed, keepsRefAddress } from '../model/formula';
 import { maxColumnWidth } from '../model/units';
 import {
   ContentTypes,
@@ -374,6 +374,7 @@ export class WorkbookWriter {
         `the name "${name}" needs a formula, like 'Data'!$A$1`,
       );
     assertXmlText(written);
+    checkClosed(written);
     const { sheet, hidden } = options;
     const at = this.names.findIndex(
       (held) =>

@@ -449,14 +449,62 @@ export function refAddresses(formula: string): FormulaSpan[] | undefined {
   return spans;
 }
 
+const PAIRS = /["'()[\]{}]/;
+
+/**
+ * Refuses a formula with a string, a quoted sheet name, a bracket, a
+ * parenthesis or a brace left open, or one closed that was never opened.
+ * It reads those characters the way {@link tokenize} does and nothing
+ * else, since every formula a caller sets comes through here.
+ *
+ * Excel says nothing about such a file: it opened one whose cell held
+ * `SUM(A1:A1` with that cell blank and the formula beside it whole
+ * (16.118, macOS, 2026-12-29).
+ */
+export function checkClosed(formula: string): void {
+  if (!PAIRS.test(formula)) return;
+  const refuse = (what: string): never => {
+    throw new XcellError(`formula has an ${what}: ${formula}`);
+  };
+  /** What closes each parenthesis and brace still open. */
+  const open: string[] = [];
+  for (let i = 0; i < formula.length; i++) {
+    const ch = formula[i]!;
+    if (ch === '"' || ch === "'") {
+      // A doubled quote closes and opens again, which comes to the same.
+      i = formula.indexOf(ch, i + 1);
+      if (i === -1)
+        refuse(ch === '"' ? 'unclosed string' : 'unclosed quoted name');
+    } else if (ch === '[') {
+      let depth = 1;
+      while (depth > 0) {
+        i++;
+        if (i >= formula.length) refuse('unclosed bracket');
+        // `'` escapes the next character of a column name.
+        if (formula[i] === "'") i++;
+        else if (formula[i] === '[') depth++;
+        else if (formula[i] === ']') depth--;
+      }
+    } else if (ch === '(') open.push(')');
+    else if (ch === '{') open.push('}');
+    else if (ch === ')' || ch === '}' || ch === ']') {
+      if (open.pop() !== ch) refuse(`unmatched ${ch}`);
+    }
+  }
+  if (open.length > 0)
+    refuse(`unclosed ${open.at(-1) === ')' ? 'parenthesis' : 'brace'}`);
+}
+
 /**
  * Formula text as Excel stores it, from text as Excel shows it (or already
  * stored: the result is the same). Known functions get their prefix and
  * upper case, LET and LAMBDA names `_xlpm.`, `A1#` becomes
  * `_xlfn.ANCHORARRAY(A1)` and `@x` `_xlfn.SINGLE(x)`. An `@` before
- * anything but a reference, a name or a function call is refused.
+ * anything but a reference, a name or a function call is refused, and so
+ * is a formula with something left open ({@link checkClosed}).
  */
 export function toStoredFormula(formula: string): StoredFormula {
+  checkClosed(formula);
   if (!needsStoring(formula)) return { formula, dynamic: false };
   const tokens = tokenize(formula);
   const found = calls(tokens, formula);
