@@ -24,9 +24,9 @@ import { isBytes, joined } from './input';
 import { isHyperlinkValue, toCoreValue } from './value';
 
 /**
- * What a CSV can be read from here. ExcelJS takes a Node stream and a
- * file path; compat has no Node under it, so it takes the text or the
- * bytes themselves as well as anything that hands them over chunk by
+ * What a CSV can be read from here: what ExcelJS takes, a Node stream,
+ * and the text or the bytes themselves, for where there is no Node. A
+ * stream is anything that hands them over chunk by
  * chunk — a Node `Readable` is one of those, so
  * `csv.read(fs.createReadStream(path))` goes on working.
  *
@@ -91,6 +91,8 @@ export interface CsvWriteOptionsLike {
    * one the cell shows, which is what ExcelJS writes for `true`.
    */
   dateUTC?: boolean | undefined;
+  /** Only `'utf8'`, which is what is written without it too. */
+  encoding?: string | undefined;
   /** What fast-csv is told. */
   formatterOptions?:
     | {
@@ -160,12 +162,13 @@ export interface CsvWriting {
 export function writeOptions(
   options: CsvWriteOptionsLike | undefined,
 ): CsvWriting {
-  const { sheetName, sheetId, map, formatterOptions } = options ?? {};
+  const { sheetName, sheetId, map, encoding, formatterOptions } = options ?? {};
   refuse(
     options,
     [
       'sheetName',
       'sheetId',
+      'encoding',
       'includeEmptyRows',
       'map',
       'dateFormat',
@@ -187,6 +190,10 @@ export function writeOptions(
   );
   const { delimiter, quote, rowDelimiter, includeEndRowDelimiter, writeBOM } =
     formatterOptions ?? {};
+  if (encoding !== undefined && !/^utf-?8$/i.test(encoding))
+    throw new XcellError(
+      `@xcelljs/compat writes a CSV as UTF-8, not ${JSON.stringify(encoding)}; the core’s \`toCsv\` takes an encoding. See https://xcelljs.github.io/xcelljs/migration`,
+    );
   // A field is quoted for holding a row end, and only these are looked for.
   if (rowDelimiter !== undefined && !/^(?:\r\n|\n|\r)$/u.test(rowDelimiter))
     throw new XcellError(

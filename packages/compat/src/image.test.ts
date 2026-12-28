@@ -46,11 +46,14 @@ describe('the picture a workbook is given', () => {
   it('names what it cannot take', () => {
     expect(() => planImage(null as never)).toThrow(/must be an object/);
     expect(() => planImage({ filename: 'p.png', extension: 'png' })).toThrow(
-      /does not support `filename`/,
+      'File not found: p.png',
+    );
+    expect(() => planImage({ filename: 'p.png' })).toThrow(
+      /needs its extension/,
     );
     expect(() => planImage({ buffer: png })).toThrow(/needs its extension/);
     expect(() => planImage({ extension: 'png' })).toThrow(
-      /needs a buffer or base64/,
+      /needs a filename, a buffer or base64/,
     );
     expect(() =>
       planImage({ buffer: 'bytes' as never, extension: 'png' }),

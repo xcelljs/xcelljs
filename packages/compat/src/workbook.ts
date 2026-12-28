@@ -19,6 +19,7 @@ import { Workbook as CoreWorkbook, XcellError } from '@xcelljs/core';
 import { Cell } from './cell';
 import { csvBytes, csvFields, csvOf, readOptions, writeOptions } from './csv';
 import { DefinedNames } from './defined-names';
+import { readPath, writePath } from './files';
 import { deepFreeze, lazy } from './frozen';
 import { extensionOf, nameOfPart, planImage } from './image';
 import { bytesOf } from './input';
@@ -54,6 +55,11 @@ export interface Xlsx {
    */
   read(input: ReaderInput): Promise<Workbook>;
   /**
+   * The same from a file, by its path. It needs a file system, so in a
+   * browser it is refused; {@link load} works there.
+   */
+  readFile(filename: string): Promise<Workbook>;
+  /**
    * The bytes of the workbook. ExcelJS gives a Node `Buffer` here; compat
    * gives the `Uint8Array` the core wrote, because it has no dependency on
    * Node (apps/docs/migration.md).
@@ -76,6 +82,12 @@ export interface Xlsx {
    * stream is touched, so there is still a way to answer with an error.
    */
   write(stream: WritableLike, options?: WriteOptions): Promise<void>;
+  /**
+   * The same into a file, in place of what is there. A workbook that
+   * cannot be written leaves that file as it was. In a browser there are
+   * no files to write, and it is refused; {@link writeBuffer} works there.
+   */
+  writeFile(filename: string, options?: WriteOptions): Promise<void>;
 }
 
 /** What ExcelJS's `workbook.csv` offers that compat implements. */
@@ -86,6 +98,8 @@ export interface Csv {
    * (apps/docs/migration.md).
    */
   read(input: CsvInput, options?: CsvReadOptionsLike): Promise<Worksheet>;
+  /** The same from a file, as {@link Xlsx.readFile} reads one. */
+  readFile(filename: string, options?: CsvReadOptionsLike): Promise<Worksheet>;
   /**
    * One sheet as the bytes of a CSV file: the first, or the one
    * `sheetName` or `sheetId` names, as ExcelJS writes one sheet too.
@@ -94,6 +108,8 @@ export interface Csv {
   writeBuffer(options?: CsvWriteOptionsLike): Promise<Uint8Array>;
   /** The same into a stream, as {@link Xlsx.write} writes to one. */
   write(stream: WritableLike, options?: CsvWriteOptionsLike): Promise<void>;
+  /** The same into a file, as {@link Xlsx.writeFile} writes one. */
+  writeFile(filename: string, options?: CsvWriteOptionsLike): Promise<void>;
 }
 
 /**
@@ -520,6 +536,21 @@ export class Workbook {
       const out = new Outlet(stream);
       await out.all(this.xlsx.writeBuffer(options));
     },
+    readFile: async (filename: string): Promise<Workbook> =>
+      this.xlsx.read(
+        await readPath(
+          filename,
+          '`xlsx.readFile`',
+          'give the bytes to `xlsx.load`',
+        ),
+      ),
+    writeFile: (filename: string, options?: WriteOptions): Promise<void> =>
+      writePath(
+        filename,
+        () => this.xlsx.writeBuffer(options),
+        '`xlsx.writeFile`',
+        'take the bytes from `xlsx.writeBuffer`',
+      ),
   };
 
   readonly csv: Csv = {
@@ -585,6 +616,28 @@ export class Workbook {
       const out = new Outlet(stream);
       await out.all(this.csv.writeBuffer(options));
     },
+    readFile: async (
+      filename: string,
+      options?: CsvReadOptionsLike,
+    ): Promise<Worksheet> =>
+      this.csv.read(
+        await readPath(
+          filename,
+          '`csv.readFile`',
+          'give the text or the bytes to `csv.read`',
+        ),
+        options,
+      ),
+    writeFile: (
+      filename: string,
+      options?: CsvWriteOptionsLike,
+    ): Promise<void> =>
+      writePath(
+        filename,
+        () => this.csv.writeBuffer(options),
+        '`csv.writeFile`',
+        'take the bytes from `csv.writeBuffer`',
+      ),
   };
 
   /**

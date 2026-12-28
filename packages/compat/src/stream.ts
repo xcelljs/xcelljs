@@ -34,6 +34,7 @@ import {
   saidConditionalFormatting,
   toldConditionalFormatting,
 } from './conditional-format';
+import { pathToWrite } from './files';
 import { toCoreColor } from './font';
 import { deepFreeze } from './frozen';
 import { Outlet } from './outlet';
@@ -75,6 +76,8 @@ export interface StreamBufLike {
 export interface WorkbookWriterOptionsLike {
   /** Where the bytes go. Without one they are kept in {@link WorkbookWriter.stream}. */
   stream?: WritableLike;
+  /** The file they go to instead, by its path, where no stream is given. */
+  filename?: string;
   /** Store repeated text once (the core's `sharedStrings`). Default `false`. */
   useSharedStrings?: boolean;
   /**
@@ -85,7 +88,13 @@ export interface WorkbookWriterOptionsLike {
   zip?: { forceZip64?: boolean };
 }
 
-const WRITER_OPTIONS = ['stream', 'useSharedStrings', 'useStyles', 'zip'];
+const WRITER_OPTIONS = [
+  'stream',
+  'filename',
+  'useSharedStrings',
+  'useStyles',
+  'zip',
+];
 
 export class WorkbookWriter {
   /** @internal The core writer every committed row goes to. */
@@ -135,7 +144,17 @@ export class WorkbookWriter {
       zip64: options.zip?.forceZip64 ?? false,
     });
     const kept: Uint8Array[] = [];
-    if (options.stream === undefined)
+    // As in ExcelJS, a stream comes before a file name.
+    const file =
+      options.stream === undefined && options.filename
+        ? pathToWrite(
+            options.filename,
+            'a streaming writer’s `filename`',
+            'give it a `stream`, or read what it keeps in `stream`',
+          )
+        : undefined;
+    const out = options.stream ?? file;
+    if (out === undefined)
       this.stream = {
         // What is read is used up, as ExcelJS's `StreamBuf` reads.
         read: () => {
@@ -145,7 +164,11 @@ export class WorkbookWriter {
           return all;
         },
       };
-    this.pump = this.pour(options.stream && new Outlet(options.stream), kept);
+    this.pump = this.pour(out && new Outlet(out), kept).finally(() => {
+      // The file is this writer's own: one that was not finished is still
+      // open, and nobody else has it to close.
+      file?.destroy();
+    });
   }
 
   /**

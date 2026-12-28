@@ -9,12 +9,14 @@ import type { DeepReadonly } from './frozen';
 
 import { XcellError, columnName, parseAddress } from '@xcelljs/core';
 
+import { readPathNow } from './files';
 import { deepFreeze, lazy } from './frozen';
 
 /** A picture added to a workbook (ExcelJS 4.4.0 `Image`). */
 export interface ImageLike {
   buffer?: Uint8Array | ArrayBuffer;
   base64?: string;
+  /** The path of a file, read when the picture is added. */
   filename?: string;
   extension?: string;
 }
@@ -137,12 +139,19 @@ export function planImage(image: ImageLike): HeldImage {
     throw new XcellError('an image must be an object');
   refuse(image as unknown as Record<string, unknown>, IMAGE_KEYS, 'an image');
   const { buffer, base64, filename, extension } = image;
-  if (filename !== undefined)
-    throw new XcellError(
-      '@xcelljs/compat does not support `filename` in an image yet: it has no file system under it, so read the file and give its `buffer`. See https://xcelljs.github.io/xcelljs/migration',
-    );
   if (typeof extension !== 'string' || extension === '')
     throw new XcellError('an image needs its extension');
+  // ExcelJS looks for them in this order, and reads the file only when the
+  // workbook is written. Here a file that is not there is said at once.
+  if (filename)
+    return {
+      data: readPathNow(
+        filename,
+        'an image’s `filename`',
+        'give its `buffer` or `base64`',
+      ),
+      extension,
+    };
   if (buffer !== undefined) {
     const bytes =
       buffer instanceof ArrayBuffer ? new Uint8Array(buffer) : buffer;
@@ -154,7 +163,7 @@ export function planImage(image: ImageLike): HeldImage {
   }
   if (typeof base64 === 'string')
     return { data: fromBase64(base64), extension };
-  throw new XcellError('an image needs a buffer or base64');
+  throw new XcellError('an image needs a filename, a buffer or base64');
 }
 
 /**

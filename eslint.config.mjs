@@ -15,6 +15,11 @@ const NETWORK_MODULES = {
   regex:
     '^(node:)?(http|https|http2|net|tls|dgram|dns|child_process|inspector|worker_threads)(/|$)|^(undici|axios|got|node-fetch|ws)(/|$)',
 };
+/** The way to a Node module that no bundler sees, and no import rule either. */
+const NODE_MODULE = {
+  selector: 'Identifier[name="getBuiltinModule"]',
+  message: 'Only packages/compat/src/files.ts asks for a Node module.',
+};
 
 export default tsEslint.config(
   {
@@ -95,7 +100,8 @@ export default tsEslint.config(
     },
   },
   {
-    // The libraries run in a browser too, and reach no file either.
+    // The libraries run in a browser too, where an import of a Node module,
+    // even one inside a function, stops a bundler.
     files: ['packages/{xcelljs,compat}/src/**/*.ts'],
     ignores: ['**/*.test.ts', '**/src/testing/**'],
     rules: {
@@ -103,7 +109,12 @@ export default tsEslint.config(
         'error',
         { patterns: [NETWORK_MODULES, { group: ['node:*'] }] },
       ],
-      'no-restricted-syntax': ['error', 'ImportExpression'],
+      'no-restricted-syntax': ['error', 'ImportExpression', NODE_MODULE],
     },
+  },
+  {
+    // The one place that asks for a file, and only when it is given its name.
+    files: ['packages/compat/src/files.ts'],
+    rules: { 'no-restricted-syntax': ['error', 'ImportExpression'] },
   },
 );

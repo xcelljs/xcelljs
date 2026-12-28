@@ -54,8 +54,6 @@ describe('the streaming reader surface', () => {
 
   it('says what it cannot be told to do', () => {
     const bytes = new Uint8Array(0);
-    // ExcelJS reads a file by name; compat does not reach for Node.
-    expect(() => new WorkbookReader('./file.xlsx')).toThrow(/by name/);
     expect(() => new WorkbookReader(bytes, { cache: true } as never)).toThrow(
       /`cache`/,
     );

@@ -127,8 +127,8 @@ describe('the streaming surface', () => {
   });
 
   it('says which options it cannot take', () => {
-    expect(() => new WorkbookWriter({ filename: 'out.xlsx' } as never)).toThrow(
-      /`filename`/,
+    expect(() => new WorkbookWriter({ path: 'out.xlsx' } as never)).toThrow(
+      /`path`/,
     );
     expect(() => new WorkbookWriter({ zip: { store: true } } as never)).toThrow(
       /`zip.store`/,
