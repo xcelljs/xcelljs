@@ -1,6 +1,6 @@
 {
   "name": "@xcelljs/compat",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "ExcelJS-compatible API on top of xcelljs, for migrating existing ExcelJS code.",
   "keywords": [
     "exceljs",

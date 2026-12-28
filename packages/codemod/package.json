@@ -1,6 +1,6 @@
 {
   "name": "@xcelljs/codemod",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Rewrites ExcelJS imports to @xcelljs/compat, and reports the ones it will not touch.",
   "keywords": [
     "exceljs",

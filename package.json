@@ -1,6 +1,6 @@
 {
   "name": "xcelljs-monorepo",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": true,
   "description": "Zero-dependency TypeScript library for reading, writing and streaming Excel workbooks without breaking them.",
   "license": "MIT",
