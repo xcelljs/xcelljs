@@ -1,0 +1,5 @@
+# The same bytes on every system: tests compare files line by line.
+* text=auto eol=lf
+*.xlsx binary
+*.xlsm binary
+*.png binary

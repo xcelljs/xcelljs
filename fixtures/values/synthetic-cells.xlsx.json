@@ -1,0 +1,75 @@
+{
+  "producer": "openpyxl 3.1.5",
+  "sheets": {
+    "Cells": {
+      "A1": {
+        "type": "string",
+        "value": "inline"
+      },
+      "B1": {
+        "type": "number",
+        "value": 1
+      },
+      "C1": {
+        "type": "formula",
+        "formula": "=B1*10",
+        "result": {
+          "type": "number",
+          "value": 10
+        }
+      },
+      "D1": {
+        "type": "formula",
+        "formula": "=\"a\"&\"b\"",
+        "result": {
+          "type": "string",
+          "value": "ab"
+        }
+      },
+      "A2": {
+        "type": "string",
+        "value": "rich inline"
+      },
+      "B2": {
+        "type": "number",
+        "value": 2
+      },
+      "C2": {
+        "type": "formula",
+        "formula": "=B2*10",
+        "result": {
+          "type": "number",
+          "value": 20
+        }
+      },
+      "A3": {
+        "type": "string",
+        "value": "no refs"
+      },
+      "B3": {
+        "type": "number",
+        "value": 3
+      },
+      "C3": {
+        "type": "formula",
+        "formula": "=B3*10",
+        "result": {
+          "type": "number",
+          "value": 30
+        }
+      },
+      "A5": {
+        "type": "error",
+        "value": "#REF!"
+      },
+      "B5": {
+        "type": "boolean",
+        "value": true
+      },
+      "D6": {
+        "type": "number",
+        "value": 0.001
+      }
+    }
+  }
+}

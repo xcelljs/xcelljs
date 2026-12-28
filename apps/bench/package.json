@@ -1,0 +1,20 @@
+{
+  "name": "@xcelljs/bench",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Benchmarks for xcelljs, including a comparison with exceljs. Never published; exceljs is a dev-only dependency here.",
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "csv": "node --expose-gc csv.mjs",
+    "stream": "node --expose-gc stream.mjs",
+    "compare": "node --expose-gc compare.mjs",
+    "styled": "node styled.mjs",
+    "size": "node size.mjs"
+  },
+  "devDependencies": {
+    "exceljs": "4.4.0",
+    "vite": "catalog:",
+    "@xcelljs/core": "workspace:*"
+  }
+}

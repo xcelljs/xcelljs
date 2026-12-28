@@ -1,0 +1,62 @@
+{
+  "name": "@xcelljs/compat",
+  "version": "0.1.0",
+  "description": "ExcelJS-compatible API on top of xcelljs, for migrating existing ExcelJS code.",
+  "keywords": [
+    "exceljs",
+    "excel",
+    "xlsx",
+    "spreadsheet",
+    "compatibility",
+    "migration",
+    "typescript"
+  ],
+  "homepage": "https://xcelljs.github.io/xcelljs/migration",
+  "bugs": {
+    "url": "https://github.com/xcelljs/xcelljs/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/xcelljs/xcelljs.git",
+    "directory": "packages/compat"
+  },
+  "license": "MIT",
+  "author": "Kim, Hongyeon",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "NOTICE",
+    "dist"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "build": "tsdown",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run --passWithNoTests",
+    "test:coverage": "vitest run --coverage --passWithNoTests",
+    "lint": "eslint src",
+    "lint:fix": "eslint src --fix"
+  },
+  "dependencies": {
+    "@xcelljs/core": "workspace:^"
+  },
+  "devDependencies": {
+    "@types/node": "catalog:",
+    "@vitest/coverage-v8": "catalog:",
+    "tsdown": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  },
+  "engines": {
+    "node": "^22.13.0 || >=24.0.0"
+  }
+}

@@ -1,0 +1,262 @@
+# Moving from ExcelJS
+
+`@xcelljs/compat` is the ExcelJS 4.4.0 API on top of xcelljs. For most code the
+import is the whole change:
+
+```diff
+-import ExcelJS from 'exceljs';
++import ExcelJS from '@xcelljs/compat';
+```
+
+`import { Workbook } from '@xcelljs/compat'` works too. Install it with
+`npm install @xcelljs/compat`.
+
+Two rules explain nearly everything on this page:
+
+- **What compat cannot do, it refuses.** It throws an error naming the member or
+  the option rather than ignoring it, and leaves the workbook as it was.
+- **Where ExcelJS would write a file that Excel repairs, or lose what a file held,
+  compat does not follow it.**
+
+- [Before you start](#before-you-start)
+- [Changing the imports](#changing-the-imports)
+- [What to change by hand](#what-to-change-by-hand)
+- [What works](#what-works)
+- [What it refuses](#what-it-refuses)
+- [What behaves differently](#what-behaves-differently)
+- [Files ExcelJS has written](#files-exceljs-has-written)
+- [On to xcelljs itself](#on-to-xcelljs-itself)
+
+## Before you start
+
+- **Node.js 22.13 or later**, or a browser, Bun, Deno or an edge runtime. The
+  package is ESM only; CommonJS code can still `require` it on those versions.
+- **TypeScript has to read `exports`**: `moduleResolution` must be `node16`,
+  `nodenext` or `bundler`. With the old `node10` no import of compat is found.
+
+## Changing the imports
+
+`@xcelljs/codemod` does it for a whole project:
+
+```bash
+npx -p @xcelljs/codemod xcell-codemod src
+npx -p @xcelljs/codemod xcell-codemod --check . # writes nothing; exits 1 if there is something to change
+```
+
+It changes the package name in `import`, `export … from`, `require`,
+`require.resolve`, `import()` and JSDoc types, and nothing else in the file. What a
+person should look at it leaves alone and reports with its line: paths inside the
+package (`exceljs/dist/es5`), mocks (`jest.mock('exceljs')`), `declare module
+'exceljs'` and paths put together at run time. `package.json` is yours to change.
+
+## What to change by hand
+
+**Files.** Compat has no file system under it, so that it runs in a browser too.
+`readFile` and `writeFile` do not exist; read and write streams or bytes:
+
+```js
+import { createReadStream, createWriteStream } from 'node:fs';
+import { readFile, writeFile } from 'node:fs/promises';
+
+await wb.xlsx.read(createReadStream('in.xlsx')); // or
+await wb.xlsx.load(await readFile('in.xlsx'));
+
+await wb.xlsx.write(createWriteStream('out.xlsx')); // or
+await writeFile('out.xlsx', await wb.xlsx.writeBuffer());
+```
+
+The same goes for `csv.readFile` and `csv.writeFile` (`csv.read`, `csv.write`,
+`csv.writeBuffer`), a picture's `filename` (give its `buffer`), and `filename` on a
+streaming writer (give its `stream`).
+
+**Bytes.** `writeBuffer()` gives a `Uint8Array`, not a Node.js `Buffer`. Where a
+`Buffer` is needed: `Buffer.from(await wb.xlsx.writeBuffer())`.
+
+**Styles.** What is read is frozen. Changing a part in place throws a `TypeError` in a
+module; assign it instead:
+
+```js
+cell.font = { ...cell.font, bold: true }; // not: cell.font.bold = true
+```
+
+The same holds for notes, views and conditional formats that you read.
+
+Giving one style object to several cells does not tie them together, as it does in
+ExcelJS. The cells of a [merged block](#cells-and-styles) are the exception.
+
+**Identity.** `ws.getCell('A1') === ws.getCell('A1')` is false: a cell or a row is a
+handle on a place, made each time. Both handles always show the same thing. Compare
+addresses, not objects.
+
+## What works
+
+| Area                   | State                                                                                                                               |
+| ---------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| Workbooks              | Properties, calculation properties, views, defined names, `eachSheet`, renaming and removing sheets; `model` can be read            |
+| Worksheets             | Properties, views, page setup, headers and footers, page breaks, protection, autofilter; `model` can be read                        |
+| Rows and columns       | Values, sizes, hiding, grouping, `eachRow`, `eachCell`, `spliceRows`, `spliceColumns`, `insertRow(s)`, `duplicateRow`, `row.splice` |
+| Cells                  | Every value type, styles, merges, notes with their boxes, hyperlinks, names, data validation, shared and array formulas             |
+| Tables                 | Adding, reading, renaming and removing; rows and columns; totals and header rows; filter buttons; styles                            |
+| Conditional formatting | Adding, reading and removing, the Excel 2010 rules (`x14`) too                                                                      |
+| Pictures               | Over cells, behind the cells, with hyperlinks                                                                                       |
+| CSV                    | `read`, `write`, `writeBuffer` with `map`, `dateFormats`, `dateFormat`, `parserOptions` and `formatterOptions`                      |
+| Streaming              | `stream.xlsx.WorkbookWriter` and `stream.xlsx.WorkbookReader`                                                                       |
+
+The examples of the ExcelJS README run as tests in this repository.
+
+## What it refuses
+
+**Members.** Each throws, on reading as on assigning:
+
+| On                | Members                                                                                                                                 | Instead                                                                                    |
+| ----------------- | --------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| Workbook          | assigning `model` or `media`, `clearThemes`                                                                                             | Change the parts you mean; add pictures with `addImage`                                    |
+| Worksheet         | assigning `model` or `state`                                                                                                            | Change the parts you mean. Hiding a sheet is not possible yet; one that is hidden stays so |
+| Row               | `destroy`, `getCellEx`                                                                                                                  | `ws.spliceRows`, `getCell`                                                                 |
+| Cell              | `destroy`, `unmerge`                                                                                                                    | Set `value` to `null`; `ws.unMergeCells` for the whole block                               |
+| `ws.pageSetup`    | `rowBreaks`, `colBreaks`                                                                                                                | `row.addPageBreak()`                                                                       |
+| `wb.definedNames` | `getMatrix`, `normaliseMatrix`                                                                                                          | `getRanges`, `forEach`                                                                     |
+| Table             | `cacheState`, `store`, `load`, `validate`; assigning `ref`, `tableRef`, `displayName` or `model`                                        | `commit()`, and the members for rows, columns and names. A table cannot be moved           |
+| Table column      | assigning `style` or `totalsRowResult`                                                                                                  | Give `style` in the columns of `addTable`. Excel works the result out on opening           |
+| Streaming writer  | `addStyles`, `addThemes`, `addOfficeRels`, `addContentTypes`, `addApp`, `addCore`, `addSharedStrings`, `addWorkbookRels`, `addWorkbook` | Nothing: they are steps of ExcelJS's own `commit()`                                        |
+| Its worksheet     | `destroy`, `model`, `stream`                                                                                                            | `commit()`                                                                                 |
+| Streaming reader  | `styles`; its worksheet's `destroy`                                                                                                     | The styles of the cells (`styles: 'cache'`)                                                |
+
+**Options and values:**
+
+- `addWorksheet` takes `properties`, `views`, `pageSetup` and `headerFooter`; `state`
+  and others are refused.
+- `insertRow` with the row style `'i'` or `'o'`. Insert, then set the style.
+- A table with no rows of data, which Excel does not open, and a row longer than the
+  table is wide.
+- `ws.addImage(id, 'B2')`. For a picture at one cell give `{ tl, ext }`; a range
+  covers two cells or more.
+- A streaming writer takes no `outlineLevel` on its rows, no `filename`, and of `zip`
+  only `forceZip64`. As in ExcelJS, it has no `addTable`, `addImage` or
+  `spliceRows`.
+- A streaming reader takes no file name, and no `'emit'` for `hyperlinks` or
+  `entries`.
+- `escapeFormulas` for CSV, which only xcelljs itself has
+  ([how](#csv)).
+- Values no file can hold: `NaN`, and text cut in the middle of an emoji.
+
+**Edits that would break the file** are refused as well, where ExcelJS writes them:
+merges that overlap, a value inside the range an array formula fills, a value in a
+table's header that is not the column's name, removing a table that formulas name.
+
+## What behaves differently
+
+### Rows, columns and sheets
+
+- **Formulas follow.** Inserting, removing or splicing rows and columns moves what
+  points at them, as Excel does: formulas, merges, data validation, conditional
+  formats, notes, hyperlinks, tables, pictures and defined names. ExcelJS moves the
+  cells only, and a formula then reads the wrong one. If your code corrects formulas
+  after a splice, take that out.
+- **Renaming a sheet renames it in formulas**, and removing one leaves `#REF!`, as
+  in Excel. ExcelJS leaves them pointing at a sheet that is not there.
+- `ws.columns` of an untouched sheet is `[]`, not `null`.
+
+### Cells and styles
+
+- **`cell.font` and the others say what the cell itself was given.** A part that is
+  the workbook's default reads as `null`, whether or not the cell comes from a file.
+- **`row.font = …` reaches the cells the row has; `row.style = …` only those made
+  later.** So it is in ExcelJS, for columns too.
+- **Formulas keep the spelling of the file** (`_xlfn.XLOOKUP`), as in ExcelJS. The
+  core shows them as Excel does.
+- **The cells of a block merged with `mergeCells` share their style**, as in ExcelJS:
+  `B1.font = …` in a merged `A1:B1` changes `A1` too. They do not after
+  `mergeCellsWithoutStyle`, after unmerging, or in a file that was read; assigning
+  the whole `style` takes that one cell out.
+- **Merging and unmerging** clear the cells the block covers and the styles they
+  shared, as in ExcelJS. Growing a block with `cell.merge` clears those it takes in,
+  too.
+
+### What is written
+
+- **Only what you say.** ExcelJS writes "Unknown" or its own name as the author when
+  you give none; compat writes no author.
+- **The file is checked first.** `writeBuffer` throws a `WriteError` for a file Excel
+  would repair, or open with something missing. That is nearly always damage that was
+  in the file you read, which ExcelJS would have dropped or passed on in silence.
+  `writeBuffer({ check: 'fix' })` mends what can be mended, and `skip` lets a rule
+  through by name. The options ExcelJS takes there (`useStyles` and others) have no
+  effect.
+- **What compat does not know, it keeps**: charts, pivot tables, macros and the rest
+  of a file you read come out as they went in.
+- **Conditional formats are numbered by their order**; the `priority` you give
+  decides nothing.
+
+### CSV
+
+- **Text stays text.** A field becomes a number only if writing the number gives the
+  same text back, so `007`, `2.50`, `true` and `2026-11-27` stay as they are. Ask for
+  dates with `dateFormats`, and for anything else with `map`.
+- **Dates mean the day they say**, wherever the program runs. ExcelJS reads
+  `27/11/2026` in Seoul as three in the afternoon of the 26th, UTC. When writing, give
+  `dateUTC: false` for the time of the machine.
+- **The bytes are what Excel reads**: a byte order mark, `\r\n`, `TRUE` and `FALSE`,
+  and dates as `2026-11-27`.
+- **Empty rows at the top stay.** ExcelJS loses the first of them.
+- A CSV of values that others supplied should be written by the core, which can stop
+  them from running as formulas:
+
+```js
+import { Workbook } from '@xcelljs/core';
+
+const core = await Workbook.read(await wb.xlsx.writeBuffer());
+const csv = core.sheet('Data').toCsv({ escapeFormulas: true });
+```
+
+- `csv.read` and `csv.write` hold the whole sheet. For a file too large for that, use
+  `readCsvStream` and `CsvWriter` of `@xcelljs/core`.
+
+### Streaming
+
+- **`await row.commit()`** waits until the output has taken the row, which keeps
+  memory flat. Without the `await` it works as in ExcelJS.
+- **Errors arrive at the latest from `await wb.commit()`**, those of the output stream
+  too.
+- **Sheets are written one after another.** Rows for a sheet whose turn has not come
+  wait in memory, so finish one sheet before starting the next.
+- **What is committed is closed.** Setting views or columns after the first row has
+  gone, or anything on a committed sheet, throws; ExcelJS drops it.
+- Styles are always written, whatever `useStyles` says.
+
+## Files ExcelJS has written
+
+Some of them Excel cannot open, or repairs, or shows with something missing. The
+command line finds those:
+
+```bash
+npx -p @xcelljs/cli xcell validate book.xlsx another.xlsx
+npx -p @xcelljs/cli xcell validate --fix book.xlsx -o fixed.xlsx # mends what can be mended
+```
+
+Without `--fix` it exits with 0 when it finds nothing and 1 when it finds something.
+**With `--fix` the code is about what is left**: 0 when `fixed.xlsx` was written, whatever
+was found and mended on the way, and 1 when something cannot be mended, in which case
+nothing is written. Either way, 2 means that the command was wrong or a file could not
+be read or written.
+
+Every rule was measured in Excel; `xcell validate --rules` lists them.
+
+One thing it does not report: ExcelJS reads `<b val="0"/>`, which says "not bold", as
+bold. A file that ExcelJS has read and written may hold bold text that was not bold
+before.
+
+## On to xcelljs itself
+
+Compat is the way in, not the only way to stay. `wb.xcelljs` and `ws.core` are the
+workbook and the sheet of the core, so code can move a sheet at a time.
+
+`xcell-codemod --native src` rewrites the few calls that mean exactly the same on both
+sides (`new Workbook()`, `addWorksheet`, `getWorksheet` with a name,
+`xlsx.writeBuffer()`). A file with any other use stays on compat, and the places are
+listed.
+
+Cells are what differs most: the core reads a value as a tagged object
+(`{ kind: 'number', value: 3 }`), takes dates only together with a time zone, and
+merges a style into the one the cell has. The [README](../../README.md) shows it, and
+[`llms.txt`](../../packages/xcelljs/llms.txt) says it in one page.

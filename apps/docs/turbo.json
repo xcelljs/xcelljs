@@ -1,0 +1,22 @@
+{
+  "$schema": "https://turbo.build/schema.json",
+  "extends": ["//"],
+  "tasks": {
+    "build": {
+      "dependsOn": ["^build"],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/README.md",
+        "$TURBO_ROOT$/README.ko.md",
+        "$TURBO_ROOT$/SECURITY.md",
+        "$TURBO_ROOT$/fixtures/**",
+        "$TURBO_ROOT$/packages/xcelljs/llms.txt",
+        "$TURBO_ROOT$/packages/xcelljs/src/**"
+      ],
+      "outputs": ["api/**", "ko/api/**", ".vitepress/dist/**"]
+    },
+    "typecheck": {
+      "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/packages/xcelljs/src/**"]
+    }
+  }
+}

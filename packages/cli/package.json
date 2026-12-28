@@ -1,0 +1,56 @@
+{
+  "name": "@xcelljs/cli",
+  "version": "0.1.0",
+  "description": "Command-line tool for inspecting, validating and converting Excel workbooks with xcelljs.",
+  "keywords": [
+    "excel",
+    "xlsx",
+    "csv",
+    "cli",
+    "validate",
+    "convert",
+    "inspect"
+  ],
+  "homepage": "https://xcelljs.github.io/xcelljs/guide/cli",
+  "bugs": {
+    "url": "https://github.com/xcelljs/xcelljs/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/xcelljs/xcelljs.git",
+    "directory": "packages/cli"
+  },
+  "license": "MIT",
+  "author": "Kim, Hongyeon",
+  "type": "module",
+  "bin": {
+    "xcell": "./dist/cli.js"
+  },
+  "files": [
+    "dist"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "build": "tsdown",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:coverage": "vitest run --coverage",
+    "lint": "eslint src",
+    "lint:fix": "eslint src --fix"
+  },
+  "dependencies": {
+    "@xcelljs/core": "workspace:^"
+  },
+  "devDependencies": {
+    "@types/node": "catalog:",
+    "@vitest/coverage-v8": "catalog:",
+    "tsdown": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  },
+  "engines": {
+    "node": "^22.13.0 || >=24.0.0"
+  }
+}

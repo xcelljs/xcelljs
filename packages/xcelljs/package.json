@@ -1,0 +1,63 @@
+{
+  "name": "@xcelljs/core",
+  "version": "0.1.0",
+  "description": "Zero-dependency TypeScript library for reading, writing and streaming Excel workbooks without breaking them.",
+  "keywords": [
+    "excel",
+    "xlsx",
+    "xlsm",
+    "spreadsheet",
+    "workbook",
+    "ooxml",
+    "csv",
+    "stream",
+    "typescript",
+    "zero-dependency"
+  ],
+  "homepage": "https://xcelljs.github.io/xcelljs/",
+  "bugs": {
+    "url": "https://github.com/xcelljs/xcelljs/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/xcelljs/xcelljs.git",
+    "directory": "packages/xcelljs"
+  },
+  "license": "MIT",
+  "author": "Kim, Hongyeon",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "llms.txt",
+    "dist"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "build": "tsdown",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "test:coverage": "vitest run --coverage",
+    "lint": "eslint src",
+    "lint:fix": "eslint src --fix"
+  },
+  "devDependencies": {
+    "@types/node": "catalog:",
+    "@vitest/coverage-v8": "catalog:",
+    "tsdown": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  },
+  "engines": {
+    "node": "^22.13.0 || >=24.0.0"
+  }
+}

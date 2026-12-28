@@ -1,0 +1,475 @@
+import type {
+  CellInput,
+  CellRange,
+  SheetReader,
+  StreamedCell,
+} from '@xcelljs/core';
+
+import type { Column } from './column';
+import type { ReaderInput } from './input';
+import type { Row } from './row';
+import type { Worksheet } from './worksheet';
+
+import {
+  WorkbookReader as CoreWorkbookReader,
+  XcellError,
+  parseRange,
+} from '@xcelljs/core';
+
+import { Emitter } from './events';
+import { bytesOf } from './input';
+import { definePending } from './pending';
+import { Range } from './range';
+import { Workbook } from './workbook';
+
+/**
+ * ExcelJS's streaming reader (`ExcelJS.stream.xlsx.WorkbookReader`) over
+ * the core's. The sheets and their rows come as they are read, and only
+ * the row being looked at is held:
+ *
+ * ```js
+ * for await (const sheet of new stream.xlsx.WorkbookReader(bytes))
+ *   for await (const row of sheet) …
+ * ```
+ *
+ * The row is an ordinary compat row — the cells, values and formats are
+ * the ones ExcelJS code already reads — over a sheet of one row that is
+ * emptied as the reading moves on.
+ */
+
+export interface WorkbookReaderOptionsLike {
+  /** `'ignore'` reads no sheets at all. Default `'emit'`. */
+  worksheets?: 'emit' | 'ignore';
+  /** Only `'cache'`: the text of a cell is the text, never an index. */
+  sharedStrings?: 'cache' | 'emit' | 'ignore';
+  /** `'cache'` puts a link on the cell it is for. Default `'ignore'`. */
+  hyperlinks?: 'cache' | 'emit' | 'ignore';
+  /** `'cache'` puts the format on the cell it is for. Default `'ignore'`. */
+  styles?: 'cache' | 'ignore';
+  /** Only `'ignore'`: the parts of the file are not events here. */
+  entries?: 'emit' | 'ignore';
+}
+
+const READER_OPTIONS = [
+  'worksheets',
+  'sharedStrings',
+  'hyperlinks',
+  'styles',
+  'entries',
+];
+
+/** What a streaming read may be told to do, and what compat can do. */
+function checkOptions(options: WorkbookReaderOptionsLike): void {
+  const others = Object.keys(options).filter(
+    (key) => !READER_OPTIONS.includes(key),
+  );
+  if (others.length > 0)
+    throw new XcellError(
+      `@xcelljs/compat does not support ${others
+        .map((key) => `\`${key}\``)
+        .join(
+          ', ',
+        )} on a streaming workbook reader yet; see https://xcelljs.github.io/xcelljs/migration`,
+    );
+  const said = (name: keyof WorkbookReaderOptionsLike, taken: string[]) => {
+    const given = options[name];
+    if (given !== undefined && !taken.includes(given))
+      throw new XcellError(
+        `@xcelljs/compat does not support \`${name}: '${given}'\` on a streaming workbook reader yet (it takes ${taken
+          .map((one) => `'${one}'`)
+          .join(' or ')}); see https://xcelljs.github.io/xcelljs/migration`,
+      );
+  };
+  said('worksheets', ['emit', 'ignore']);
+  // The text of a cell is the text: the core resolves the shared strings
+  // as it reads, and an index in its place would be a different value.
+  said('sharedStrings', ['cache']);
+  // `'emit'` only puts them on the events, which nothing here listens
+  // to, so the rows that come out are the ones `'ignore'` gives — which
+  // is what ExcelJS gives for them too (4.4.0 measured, 2026-11-30).
+  said('hyperlinks', ['cache', 'emit', 'ignore']);
+  said('styles', ['cache', 'ignore']);
+  said('entries', ['emit', 'ignore']);
+}
+
+export class WorkbookReader extends Emitter {
+  private options: WorkbookReaderOptionsLike;
+  private readonly bytes: ReaderInput;
+
+  constructor(
+    input: ReaderInput | string,
+    options: WorkbookReaderOptionsLike = {},
+  ) {
+    super();
+    this.bytes = takeInput(input);
+    checkOptions(options);
+    this.options = options;
+  }
+
+  /** Each sheet in turn, as ExcelJS's README reads them. */
+  async *[Symbol.asyncIterator](): AsyncGenerator<WorksheetReader> {
+    yield* this.sheets(this.take());
+  }
+
+  /**
+   * Each sheet as an event, the way ExcelJS's `parse()` gives them:
+   * `{ eventType: 'worksheet', value }`. The bytes and the options may
+   * be given here instead of to the constructor, as ExcelJS takes them.
+   */
+  async *parse(
+    input?: ReaderInput | string,
+    options?: WorkbookReaderOptionsLike,
+  ): AsyncGenerator<{ eventType: 'worksheet'; value: WorksheetReader }> {
+    const reading = this.take(input, options);
+    // The events compat does not give are said, not left out: a
+    // listener waiting for one would wait for ever.
+    for (const name of ['hyperlinks', 'entries'] as const)
+      if (reading.options[name] === 'emit')
+        throw new XcellError(
+          `@xcelljs/compat does not give the \`${name === 'entries' ? 'entry' : 'hyperlinks'}\` events \`${name}: 'emit'\` asks for; read them off the sheet instead (see https://xcelljs.github.io/xcelljs/migration)`,
+        );
+    for await (const value of this.sheets(reading))
+      yield { eventType: 'worksheet', value };
+  }
+
+  /**
+   * Reads the whole workbook, telling the listeners as it goes:
+   * `worksheet` for each sheet (its rows are read right after, so a
+   * `row` listener goes on it there and then), then `end` and
+   * `finished`. A read that throws is told as `error`, as ExcelJS
+   * tells it.
+   */
+  async read(
+    input?: ReaderInput | string,
+    options?: WorkbookReaderOptionsLike,
+  ): Promise<void> {
+    try {
+      for await (const { eventType, value } of this.parse(input, options)) {
+        this.emit(eventType, value);
+        await value.read();
+      }
+      this.emit('end');
+      this.emit('finished');
+    } catch (error) {
+      this.emit('error', error);
+    }
+  }
+
+  /**
+   * What this read reads, and how. Bytes given to the call are **that
+   * call's**: the next one with none of its own reads what the reader
+   * was made with, as ExcelJS reads it (4.4.0 measured, 2026-12-01).
+   * Options given to a call stay on the reader, which is ExcelJS's way
+   * too — but the read holds the ones it started with, so two reads
+   * running at once do not take each other's.
+   */
+  private take(
+    input?: ReaderInput | string,
+    options?: WorkbookReaderOptionsLike,
+  ): {
+    bytes: ReaderInput;
+    options: WorkbookReaderOptionsLike;
+    held: Workbook;
+  } {
+    if (options !== undefined) {
+      checkOptions(options);
+      this.options = options;
+    }
+    return {
+      bytes: input === undefined ? this.bytes : takeInput(input),
+      options: this.options,
+      // One workbook for the whole read, so a cell names the sheet it is
+      // really in and the sheets read so far — and a read of its own, so
+      // two reads never take each other's sheet names.
+      held: buffer('read'),
+    };
+  }
+
+  private async *sheets(reading: {
+    bytes: ReaderInput;
+    options: WorkbookReaderOptionsLike;
+    held: Workbook;
+  }): AsyncGenerator<WorksheetReader> {
+    if (reading.options.worksheets === 'ignore') return;
+    const core = await CoreWorkbookReader.open(await bytesOf(reading.bytes));
+    for (const sheet of core.sheets)
+      yield new WorksheetReader(this, sheet, reading.options, reading.held);
+  }
+}
+
+/** The bytes to read: ExcelJS takes a file name here, and compat does not. */
+function takeInput(input: ReaderInput | string): ReaderInput {
+  if (typeof input === 'string')
+    throw new XcellError(
+      '@xcelljs/compat does not read a file by name; give it the bytes or a stream instead (see https://xcelljs.github.io/xcelljs/migration)',
+    );
+  return input;
+}
+
+/** One sheet of a streaming read: its name, and its rows as they come. */
+export class WorksheetReader extends Emitter {
+  /** @internal */
+  constructor(
+    private readonly owner: WorkbookReader,
+    private readonly core: SheetReader,
+    private readonly options: WorkbookReaderOptionsLike,
+    /** The workbook this read holds its rows in, shared by its sheets. */
+    private readonly book: Workbook,
+  ) {
+    super();
+  }
+
+  get workbook(): WorkbookReader {
+    return this.owner;
+  }
+
+  get name(): string {
+    return this.core.name;
+  }
+
+  /** The sheet's own id, as the document reader gives it. */
+  get id(): number {
+    return this.core.id;
+  }
+
+  get state(): 'visible' | 'hidden' | 'veryHidden' {
+    return this.core.state;
+  }
+
+  /**
+   * The block of cells the file says the sheet uses (`<dimension>`), as
+   * ExcelJS's `Range`. Before the first row is read it is the empty
+   * range (`A1:A1`): ExcelJS has not looked at the sheet yet either,
+   * and says the same (4.4.0 measured, 2026-12-01).
+   */
+  get dimensions(): Range {
+    return Range.of(this.used);
+  }
+
+  /** What the file says the sheet uses, once a row has been read. */
+  private used: CellRange | undefined;
+
+  /**
+   * The columns the rows read so far have cells in, as ExcelJS gives
+   * them: **nothing at all** until a row has been read, and then one
+   * column per column seen, with nothing said of its width — a
+   * streaming read does not look at `<cols>` (4.4.0 measured,
+   * 2026-12-01).
+   */
+  get columns(): Column[] | null {
+    if (this.widest === 0) return null;
+    const sheet = this.held();
+    // A column asked for is a column the sheet has, as in ExcelJS: the
+    // list reaches as far as the cells read or the columns asked after.
+    const last = Math.max(this.widest, this.asked);
+    return Array.from({ length: last }, (_, at) => sheet.getColumn(at + 1));
+  }
+
+  /**
+   * One column of the sheet, by its number or its letter. As in
+   * ExcelJS, a column the rows have not reached is a column all the
+   * same: it says where it is and nothing more.
+   */
+  getColumn(indexOrKey: number | string): Column {
+    const column = this.held().getColumn(indexOrKey);
+    this.asked = Math.max(this.asked, column.number);
+    return column;
+  }
+
+  /**
+   * The key a column goes by, kept as the sheet being read keeps it:
+   * `getColumn(key)` then finds the column it stands for.
+   */
+  setColumnKey(key: string, column: Column): void {
+    this.held().setColumnKey(key, column);
+  }
+
+  /** The column that key stands for, if any. */
+  getColumnKey(key: string): Column | undefined {
+    return this.held().getColumnKey(key);
+  }
+
+  /** Takes the key away; `getColumn(key)` then reads it as a letter. */
+  deleteColumnKey(key: string): void {
+    this.held().deleteColumnKey(key);
+  }
+
+  /** Each keyed column in turn, in the order the keys were given. */
+  eachColumnKey(each: (column: Column, key: string) => void): void {
+    this.held().eachColumnKey(each);
+  }
+
+  /** The furthest column anybody has asked this sheet for. */
+  private asked = 0;
+
+  /** How many columns the rows read so far have cells in. */
+  private widest = 0;
+
+  private buffer: Worksheet | undefined;
+
+  /**
+   * The sheet the rows being read are held in, made when first needed:
+   * a sheet of its own, named as the file names this one so that
+   * `row.worksheet.name` is the name the reading is of. A field, not a
+   * method, so that nothing of ours shows up on the surface a test
+   * compares with ExcelJS's.
+   */
+  private readonly held = (): Worksheet => {
+    if (!this.buffer) {
+      this.buffer = this.book.addBufferedSheet(this.name);
+      // The sheet is the one the file names, id and all: the buffer
+      // workbook hands its own ids out in the order sheets are read,
+      // which a file's ids need not follow.
+      this.buffer.tellId(this.core.id);
+      this.buffer.streamed = () => Promise.resolve();
+    }
+    return this.buffer;
+  };
+
+  /** Each row in turn. The row before is let go of as the next one comes. */
+  async *[Symbol.asyncIterator](): AsyncGenerator<Row> {
+    for await (const events of this.parse())
+      for (const { value } of events) yield value;
+  }
+
+  /**
+   * Reads the sheet, telling the listeners: `row` for each row, then
+   * `finished`. A read that throws is told as `error`, as ExcelJS
+   * tells it.
+   */
+  async read(): Promise<void> {
+    try {
+      for await (const events of this.parse())
+        for (const { eventType, value } of events) this.emit(eventType, value);
+      this.emit('finished');
+    } catch (error) {
+      this.emit('error', error);
+    }
+  }
+
+  /**
+   * The rows as events, the way ExcelJS's `parse()` gives them: a
+   * **list** of `{ eventType: 'row', value }` each time. ExcelJS puts
+   * in one list the rows one chunk of the file held; compat gives one
+   * row at a time, since that is what it holds.
+   */
+  async *parse(): AsyncGenerator<{ eventType: 'row'; value: Row }[]> {
+    // The row being looked at is held in a sheet of its own (see
+    // {@link held}). A row the sheet before handed out says it is gone
+    // rather than reading as a row of this one: the sheet is armed with
+    // `streamed` so that it says so (`Worksheet.stillHere`), and
+    // committing a row that is being read does nothing, as it does on a
+    // workbook held in memory.
+    const sheet = this.held();
+    // A link is written over a range of cells as readily as over one
+    // (`ref="A1:C1"`), and a cell may hold nothing else at all, so the
+    // ranges are kept and every cell each one covers is given the link.
+    const links =
+      this.options.hyperlinks === 'cache'
+        ? (await this.core.info()).hyperlinks.map((link) => {
+            const { ref, ...held } = link;
+            // The core reads the ref from the file, so it is a range.
+            return { over: parseRange(ref)!, link: held };
+          })
+        : [];
+    const styles = this.options.styles === 'cache';
+    // Where the text of each shared formula group was, by `si`, for the
+    // rows below that only say which group they are in. The cell itself
+    // goes with its row; this is forgotten once the group's last row has
+    // been read.
+    const groups = new Map<
+      number,
+      {
+        address: string;
+        row: number;
+        col: number;
+        formula: string;
+        bottom: number;
+      }
+    >();
+    sheet.sharedFrom = (index) => groups.get(index)?.address;
+    // The text goes with the address: a cell below reads it moved by how
+    // far away it is, and the cell that held it is gone by then.
+    sheet.core.sharedTold = (index) => groups.get(index);
+    let last = 0;
+    for await (const streamed of this.core.rows()) {
+      if (last > 0) sheet.releaseRow(last);
+      for (const [index, group] of groups)
+        if (group.bottom < streamed.number) groups.delete(index);
+      const put = (cell: StreamedCell): void => {
+        const into = sheet.core.cell(streamed.number, cell.col);
+        let value = cell.value;
+        if (value.kind === 'formula' && value.shared?.ref !== undefined) {
+          groups.set(value.shared.index, {
+            address: into.address,
+            row: into.row,
+            col: into.col,
+            formula: value.formula,
+            bottom: parseRange(value.shared.ref)!.bottom,
+          });
+          // Written as the formula it holds, which is what ExcelJS reads
+          // such a cell as: a group of its own in the buffer would have
+          // to be kept for as long as the read lasts, since the core
+          // will not have a group's anchor taken away.
+          const { shared: _group, ...own } = value;
+          value = own;
+        }
+        // A cell that only says which group it is in is written as the
+        // file holds it: the buffer mirrors what was read, and the group
+        // whose text it names is a row that may already be gone.
+        if (value.kind === 'formula' && value.shared !== undefined)
+          into.putAsRead(value);
+        else into.value = value as CellInput;
+        if (styles) into.style = cell.style;
+        // The cells are written through the core, so the sheet is told
+        // what is in this row rather than finding it stale.
+        sheet.cellWritten(streamed.number, cell.col, false);
+      };
+      // An array formula covers cells that hold its cached results, and
+      // the core lets nothing be written into one once it is there, so
+      // the cells it covers go in first.
+      const spread: StreamedCell[] = [];
+      for (const cell of streamed.cells) {
+        if (cell.value.kind === 'formula' && cell.value.array !== undefined)
+          spread.push(cell);
+        else put(cell);
+      }
+      for (const cell of spread) put(cell);
+      for (const { over, link } of links) {
+        if (streamed.number < over.top || streamed.number > over.bottom)
+          continue;
+        for (let col = over.left; col <= over.right; col++)
+          sheet.core.cell(streamed.number, col).hyperlink = link;
+      }
+      const row = sheet.core.row(streamed.number);
+      if (streamed.height !== undefined) row.height = streamed.height;
+      if (streamed.hidden) row.hidden = true;
+      if (streamed.outlineLevel !== 0) row.outlineLevel = streamed.outlineLevel;
+      last = streamed.number;
+      // A sheet being read says what it uses once it has been looked
+      // at, as ExcelJS's does.
+      this.used ??= parseRange((await this.core.info()).dimension ?? '');
+      for (const cell of streamed.cells)
+        this.widest = Math.max(this.widest, cell.col);
+      yield [{ eventType: 'row', value: sheet.getRow(streamed.number) }];
+    }
+    if (last > 0) sheet.releaseRow(last);
+  }
+}
+
+/** ExcelJS members a streaming read does not carry. */
+export const PENDING_STREAM_READ_WORKBOOK = ['styles'] as const;
+
+definePending(WorkbookReader.prototype, PENDING_STREAM_READ_WORKBOOK);
+
+/** The same for one sheet of it. */
+export const PENDING_STREAM_READ_WORKSHEET = ['destroy'] as const;
+
+definePending(WorksheetReader.prototype, PENDING_STREAM_READ_WORKSHEET);
+
+/** A workbook that holds the rows a streaming read has in hand. */
+function buffer(kind: 'read'): Workbook {
+  const book = new Workbook();
+  book.buffering = kind;
+  return book;
+}

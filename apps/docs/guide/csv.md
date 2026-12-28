@@ -1,0 +1,42 @@
+# CSV
+
+## A whole file
+
+`wb` is a workbook with a sheet called `Data`.
+
+```ts
+import { Workbook } from '@xcelljs/core';
+```
+
+<<< ../../../packages/xcelljs/src/guide.integration.test.ts#csv{ts}
+
+`toCsv` gives bytes, and `toCsvText` a string. Unless you say otherwise the bytes are
+UTF-8 with a byte order mark (BOM), without which Excel may misread text that is not
+ASCII. `bom: false` leaves it out.
+
+**Reading does not change the text of a field.** It becomes a number only when writing
+that number gives the same text back, so `007`, `12.50` and `=1+1` stay strings.
+
+**Turn on `escapeFormulas` when the values came from other people.** Excel calculates
+a field that says `=1+1`. With this option it is written with a `'` before it.
+
+Other encodings:
+
+- `encoding: 'cp949'` reads and writes what Korean Windows uses. It has no BOM, so say
+  `cp949` when you read the file back too.
+- `encoding: 'utf-16le'` is written with a BOM, and with tabs between fields, as Excel
+  needs.
+
+## A row at a time
+
+```ts
+import { CsvWriter, readCsvStream } from '@xcelljs/core';
+```
+
+<<< ../../../packages/xcelljs/src/guide.integration.test.ts#csv-stream{ts}
+
+`input` is text, bytes, a `Blob` or a stream, and `destination` is where the file goes: a
+`WritableStream`, or `Writable.toWeb(createWriteStream('data.csv'))` in Node.js. As with
+a workbook, something must read `writer.readable` while you write.
+
+To convert files without writing code, see [the command line](cli.md).

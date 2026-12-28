@@ -1,0 +1,43 @@
+{
+  "name": "xcelljs-monorepo",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Zero-dependency TypeScript library for reading, writing and streaming Excel workbooks without breaking them.",
+  "license": "MIT",
+  "author": "Kim, Hongyeon",
+  "type": "module",
+  "scripts": {
+    "build": "turbo build",
+    "docs:dev": "turbo dev --filter=@xcelljs/docs",
+    "docs:preview": "turbo preview --filter=@xcelljs/docs",
+    "typecheck": "turbo typecheck",
+    "test": "turbo test",
+    "test:coverage": "turbo test:coverage",
+    "lint": "turbo lint",
+    "lint:fix": "turbo lint:fix",
+    "format": "prettier --write \"**/*.{ts,js,mjs,json,md,yaml}\"",
+    "format:check": "prettier --check \"**/*.{ts,js,mjs,json,md,yaml}\"",
+    "check": "pnpm format:check && pnpm lint && pnpm typecheck && pnpm check:tests && pnpm test && pnpm test:coverage",
+    "check:tests": "node scripts/check-tests.mjs",
+    "smoke:packages": "node scripts/smoke-packages.mjs",
+    "release": "node scripts/release-packages.mjs none",
+    "release:patch": "node scripts/release-packages.mjs patch",
+    "release:minor": "node scripts/release-packages.mjs minor",
+    "release:major": "node scripts/release-packages.mjs major"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@trivago/prettier-plugin-sort-imports": "^7.0.0",
+    "@types/node": "catalog:",
+    "eslint": "^10.17.0",
+    "eslint-plugin-unused-imports": "^4.4.1",
+    "prettier": "^3.10.3",
+    "turbo": "^2.11.17",
+    "typescript": "catalog:",
+    "typescript-eslint": "8.77.0"
+  },
+  "packageManager": "pnpm@12.31.0",
+  "engines": {
+    "node": "^22.13.0 || >=24.0.0"
+  }
+}

@@ -1,0 +1,35 @@
+# Dependencies
+node_modules
+
+# Build outputs
+dist
+*.tsbuildinfo
+
+# Testing
+coverage
+
+# Tooling
+.turbo
+
+# Editors / OS
+.idea/
+.vscode/
+.DS_Store
+
+# Debug
+npm-debug.log*
+.pnpm-debug.log*
+
+# Agent local settings
+.claude/settings.local.json
+
+# Local scratch output (e.g. files for manual Excel checks)
+.tmp/
+
+# Documentation site (generated)
+apps/docs/api/
+apps/docs/ko/api/
+apps/docs/.vitepress/cache/
+
+# Release plan of the maintainer (local)
+/PLAN.md

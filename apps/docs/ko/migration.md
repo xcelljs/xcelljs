@@ -1,0 +1,242 @@
+# ExcelJS 마이그레이션
+
+`@xcelljs/compat`은 ExcelJS 4.4.0의 API를 xcelljs로 구현한 호환 패키지입니다. 대부분의 코드는 import만
+바꾸면 그대로 동작합니다.
+
+```diff
+-import ExcelJS from 'exceljs';
++import ExcelJS from '@xcelljs/compat';
+```
+
+`import { Workbook } from '@xcelljs/compat'` 형태도 사용할 수 있습니다. 패키지는
+`npm install @xcelljs/compat`으로 설치합니다.
+
+compat의 동작은 대부분 다음 두 가지 원칙으로 설명됩니다.
+
+- **지원하지 않는 기능은 조용히 무시하지 않습니다.** 해당 멤버나 옵션의 이름이 담긴 오류를 발생시키고,
+  워크북은 변경하지 않습니다.
+- **ExcelJS의 잘못된 동작은 따르지 않습니다.** Excel에서 복구가 필요한 파일을 만들거나 원본 데이터를 잃는
+  경우가 여기에 해당합니다.
+
+- [시작하기 전에](#before-you-start)
+- [import 변경](#changing-the-imports)
+- [직접 수정할 코드](#what-to-change-by-hand)
+- [지원하는 기능](#what-works)
+- [지원하지 않는 기능](#what-it-refuses)
+- [동작이 다른 부분](#what-behaves-differently)
+- [ExcelJS로 만든 파일 점검](#files-exceljs-has-written)
+- [xcelljs 코어로 전환하기](#on-to-xcelljs-itself)
+
+## 시작하기 전에 {#before-you-start}
+
+- **Node.js 22.13 이상**, 브라우저, Bun, Deno, 엣지 런타임 중 하나가 필요합니다. ESM 전용 패키지지만, 지원하는
+  Node.js 버전에서는 CommonJS 코드에서도 `require`로 불러올 수 있습니다.
+- **TypeScript의 `moduleResolution` 설정을 확인하세요.** 패키지의 `exports`를 인식하는 `node16`, `nodenext`,
+  `bundler` 중 하나여야 합니다. 이전 방식인 `node10`에서는 모듈을 찾지 못합니다.
+
+## import 변경 {#changing-the-imports}
+
+`@xcelljs/codemod`로 프로젝트 전체를 한 번에 바꿀 수 있습니다.
+
+```bash
+npx -p @xcelljs/codemod xcell-codemod src
+npx -p @xcelljs/codemod xcell-codemod --check . # 파일을 수정하지 않고 확인만 한다. 바꿀 것이 있으면 종료 코드 1
+```
+
+`import`, `export … from`, `require`, `require.resolve`, `import()`, JSDoc 타입에 쓰인 패키지 이름만 바꾸며
+나머지 코드는 건드리지 않습니다. 직접 확인해야 하는 부분은 수정하지 않고 줄 번호와 함께 알려 줍니다. 패키지
+내부 경로(`exceljs/dist/es5`), 모킹(`jest.mock('exceljs')`), `declare module 'exceljs'`, 런타임에 조합하는
+경로가 여기에 해당합니다. `package.json`은 직접 수정해야 합니다.
+
+## 직접 수정할 코드 {#what-to-change-by-hand}
+
+**파일 입출력.** compat은 브라우저에서도 동작해야 하므로 파일 시스템을 사용하지 않습니다. `readFile`과
+`writeFile` 대신 스트림이나 바이트 배열을 사용하세요.
+
+```js
+import { createReadStream, createWriteStream } from 'node:fs';
+import { readFile, writeFile } from 'node:fs/promises';
+
+await wb.xlsx.read(createReadStream('in.xlsx')); // 또는
+await wb.xlsx.load(await readFile('in.xlsx'));
+
+await wb.xlsx.write(createWriteStream('out.xlsx')); // 또는
+await writeFile('out.xlsx', await wb.xlsx.writeBuffer());
+```
+
+같은 이유로 `csv.readFile`과 `csv.writeFile`은 `csv.read`, `csv.write`, `csv.writeBuffer`로, 이미지의
+`filename`은 `buffer`로, 스트리밍 쓰기의 `filename`은 `stream`으로 바꿔야 합니다.
+
+**반환 타입.** `writeBuffer()`는 Node.js의 `Buffer`가 아닌 `Uint8Array`를 반환합니다. `Buffer`가 필요하면
+`Buffer.from(await wb.xlsx.writeBuffer())`로 변환하세요.
+
+**스타일.** 읽어 온 스타일은 수정할 수 없는 객체라서, 속성을 직접 바꾸면 ES 모듈에서는 `TypeError`가
+발생합니다. 새 객체를 대입하세요.
+
+```js
+cell.font = { ...cell.font, bold: true }; // cell.font.bold = true는 사용할 수 없다
+```
+
+메모, 보기 설정, 조건부 서식도 마찬가지입니다.
+
+또한 ExcelJS와 달리 여러 셀에 같은 스타일 객체를 대입해도 셀끼리 스타일이 연동되지 않습니다. 단,
+[병합된 셀](#cells-and-styles)은 예외입니다.
+
+**객체 비교.** `ws.getCell('A1') === ws.getCell('A1')`은 false입니다. 셀과 행 객체는 특정 위치를 가리키는
+핸들이며 호출할 때마다 새로 만들어집니다. 어느 핸들로 접근해도 내용은 같으므로, 객체 대신 주소를 비교하세요.
+
+## 지원하는 기능 {#what-works}
+
+| 영역        | 지원 범위                                                                                                                    |
+| ----------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| 워크북      | 속성, 계산 속성, 보기, 정의된 이름, `eachSheet`, 시트 이름 변경과 삭제. `model`은 읽기만 가능                                |
+| 워크시트    | 속성, 보기, 페이지 설정, 머리글과 바닥글, 페이지 나누기, 보호, 자동 필터. `model`은 읽기만 가능                              |
+| 행과 열     | 값, 크기, 숨기기, 그룹화, `eachRow`, `eachCell`, `spliceRows`, `spliceColumns`, `insertRow(s)`, `duplicateRow`, `row.splice` |
+| 셀          | 모든 값 유형, 스타일, 병합, 메모와 메모 상자, 하이퍼링크, 이름, 데이터 유효성 검사, 공유 수식과 배열 수식                    |
+| 표          | 추가, 읽기, 이름 변경, 삭제, 행과 열, 요약 행과 머리글 행, 필터 단추, 스타일                                                 |
+| 조건부 서식 | 추가, 읽기, 삭제. Excel 2010 규칙(`x14`)도 포함                                                                              |
+| 이미지      | 셀 위 배치, 시트 배경, 하이퍼링크                                                                                            |
+| CSV         | `read`, `write`, `writeBuffer`와 `map`, `dateFormats`, `dateFormat`, `parserOptions`, `formatterOptions`                     |
+| 스트리밍    | `stream.xlsx.WorkbookWriter`와 `stream.xlsx.WorkbookReader`                                                                  |
+
+ExcelJS README의 예제가 compat에서도 동작하는지 테스트로 확인하고 있습니다.
+
+## 지원하지 않는 기능 {#what-it-refuses}
+
+**멤버.** 값을 읽거나 대입하면 오류가 발생합니다.
+
+| 대상                 | 멤버                                                                                                                                    | 대안                                                                                     |
+| -------------------- | --------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| 워크북               | `model`·`media` 대입, `clearThemes`                                                                                                     | 필요한 속성만 수정하고 이미지는 `addImage`로 추가                                        |
+| 워크시트             | `model`·`state` 대입                                                                                                                    | 필요한 속성만 수정. 시트 숨기기는 아직 지원하지 않으며, 원래 숨겨진 시트는 그대로 유지됨 |
+| 행                   | `destroy`, `getCellEx`                                                                                                                  | `ws.spliceRows`, `getCell`                                                               |
+| 셀                   | `destroy`, `unmerge`                                                                                                                    | `value`에 `null` 대입. 병합 해제는 `ws.unMergeCells`                                     |
+| `ws.pageSetup`       | `rowBreaks`, `colBreaks`                                                                                                                | `row.addPageBreak()`                                                                     |
+| `wb.definedNames`    | `getMatrix`, `normaliseMatrix`                                                                                                          | `getRanges`, `forEach`                                                                   |
+| 표                   | `cacheState`, `store`, `load`, `validate`. `ref`, `tableRef`, `displayName`, `model` 대입                                               | `commit()`과 행·열·이름 관련 멤버. 표의 위치는 바꿀 수 없음                              |
+| 표의 열              | `style`·`totalsRowResult` 대입                                                                                                          | `addTable`에서 열의 `style` 지정. 요약 결과는 Excel이 파일을 열 때 계산                  |
+| 스트리밍 쓰기        | `addStyles`, `addThemes`, `addOfficeRels`, `addContentTypes`, `addApp`, `addCore`, `addSharedStrings`, `addWorkbookRels`, `addWorkbook` | 호출할 필요 없음. ExcelJS가 `commit()` 과정에서 내부적으로 쓰는 멤버                     |
+| 스트리밍 쓰기의 시트 | `destroy`, `model`, `stream`                                                                                                            | `commit()`                                                                               |
+| 스트리밍 읽기        | `styles`, 그 시트의 `destroy`                                                                                                           | 셀의 스타일(`styles: 'cache'`)                                                           |
+
+**옵션과 값.** 다음도 지원하지 않습니다.
+
+- `addWorksheet`는 `properties`, `views`, `pageSetup`, `headerFooter` 옵션만 지원합니다. `state` 등 다른 옵션을
+  넘기면 오류가 발생합니다.
+- `insertRow`의 행 스타일 옵션 `'i'`와 `'o'`. 행을 삽입한 다음 스타일을 지정하세요.
+- 데이터 행이 없는 표(Excel에서 열리지 않습니다)와 표의 열보다 값이 많은 행.
+- `ws.addImage(id, 'B2')`처럼 셀 하나만 지정한 이미지. 이미지를 셀 하나에 배치하려면 `{ tl, ext }`를
+  사용하세요. 범위로 지정할 때는 두 셀 이상이어야 합니다.
+- 스트리밍 쓰기에서 행의 `outlineLevel`과 `filename`. `zip` 옵션은 `forceZip64`만 지원합니다. ExcelJS와
+  마찬가지로 `addTable`, `addImage`, `spliceRows`는 없습니다.
+- 스트리밍 읽기에서 파일 이름 입력, 그리고 `hyperlinks`와 `entries` 옵션의 `'emit'` 값.
+- CSV의 `escapeFormulas`. xcelljs 코어에서만 지원합니다([사용 방법](#csv)).
+- `NaN`이나 이모지 중간에서 잘린 문자열처럼 파일에 저장할 수 없는 값.
+
+**파일을 손상시키는 편집**도 오류로 처리합니다. ExcelJS는 이런 편집을 그대로 저장합니다. 서로 겹치는 병합,
+배열 수식의 결과 범위 안에 값 쓰기, 표의 머리글 셀에 열 이름과 다른 값 쓰기, 수식에서 참조 중인 표 삭제가
+여기에 해당합니다.
+
+## 동작이 다른 부분 {#what-behaves-differently}
+
+### 행, 열, 시트 {#rows-columns-and-sheets}
+
+- **수식의 참조가 함께 갱신됩니다.** 행이나 열을 삽입, 삭제, splice하면 Excel과 똑같이 수식, 병합, 데이터
+  유효성 검사, 조건부 서식, 메모, 하이퍼링크, 표, 이미지, 정의된 이름이 새 위치에 맞게 바뀝니다. ExcelJS는
+  셀만 옮기므로 수식이 엉뚱한 셀을 참조하게 됩니다. splice 후에 수식을 직접 보정하는 코드가 있다면
+  제거하세요.
+- **시트 이름을 바꾸면 수식에 쓰인 이름도 바뀝니다.** 시트를 삭제하면 Excel처럼 `#REF!`가 됩니다. ExcelJS에서는
+  존재하지 않는 시트를 계속 참조합니다.
+- 아직 아무것도 하지 않은 시트의 `ws.columns`는 `null`이 아니라 `[]`입니다.
+
+### 셀과 스타일 {#cells-and-styles}
+
+- **`cell.font` 등은 셀에 직접 지정한 스타일만 반환합니다.** 워크북 기본값을 그대로 쓰는 속성은 파일에서 읽은
+  셀이든 새로 만든 셀이든 `null`입니다.
+- **`row.font = …`는 이미 있는 셀에, `row.style = …`은 이후에 만드는 셀에만 적용됩니다.** ExcelJS와 같은
+  동작이며 열도 마찬가지입니다.
+- **수식은 파일에 저장된 형태 그대로 반환합니다**(예: `_xlfn.XLOOKUP`). ExcelJS와 같은 동작입니다. xcelljs
+  코어는 Excel 화면에 보이는 형태로 반환합니다.
+- **`mergeCells`로 병합한 셀들은 스타일을 공유합니다.** ExcelJS와 같은 동작입니다. `A1:B1`을 병합한 뒤
+  `B1.font = …`를 실행하면 `A1`도 바뀝니다. `mergeCellsWithoutStyle`로 병합했거나, 병합을 해제했거나, 파일에서
+  읽은 병합 셀이라면 스타일을 공유하지 않습니다. `style` 전체를 대입한 셀도 공유에서 제외됩니다.
+- **셀을 병합하거나 해제하면** 병합에 가려진 셀과, 공유하던 스타일이 삭제됩니다. ExcelJS와 같은 동작입니다.
+  `cell.merge`로 병합 범위를 넓힐 때 새로 가려지는 셀도 삭제됩니다.
+
+### 저장되는 파일 {#what-is-written}
+
+- **지정하지 않은 정보는 저장하지 않습니다.** 작성자를 지정하지 않으면 ExcelJS는 "Unknown"이나 자기 이름을
+  넣지만, compat은 비워 둡니다.
+- **저장하기 전에 파일을 검사합니다.** Excel에서 복구가 필요하거나 일부 내용이 빠진 채 열릴 파일이면
+  `writeBuffer`에서 `WriteError`가 발생합니다. 대부분은 원본 파일에 이미 있던 손상으로, ExcelJS라면 알리지 않고
+  버리거나 그대로 저장했을 문제입니다. `writeBuffer({ check: 'fix' })`로 고칠 수 있는 문제를 자동으로
+  고치거나, `skip`으로 특정 규칙을 건너뛸 수 있습니다. ExcelJS가 여기서 받는 옵션(`useStyles` 등)은 효과가
+  없습니다.
+- **직접 다루지 않는 내용도 보존합니다.** 원본 파일의 차트, 피벗 테이블, 매크로 등을 그대로 유지합니다.
+- **조건부 서식의 우선순위는 추가한 순서대로 정해집니다.** `priority`를 직접 지정해도 반영되지 않습니다.
+
+### CSV {#csv}
+
+- **원본 텍스트를 유지합니다.** 숫자로 변환했다가 다시 저장해도 똑같은 필드만 숫자로 읽습니다. `007`, `2.50`,
+  `true`, `2026-11-27`은 문자열로 남습니다. 날짜로 읽으려면 `dateFormats`를, 그 밖의 변환에는 `map`을
+  사용하세요.
+- **날짜가 실행 환경의 시간대에 따라 달라지지 않습니다.** 서울에서 ExcelJS로 `27/11/2026`을 읽으면 UTC 기준
+  26일 오후 3시가 되지만, compat에서는 항상 27일입니다. 저장할 때 로컬 시각을 사용하려면 `dateUTC: false`를
+  지정하세요.
+- **Excel에서 바로 열 수 있는 형식으로 저장합니다.** BOM과 `\r\n`을 사용하고, 불리언은 `TRUE`와 `FALSE`, 날짜는
+  `2026-11-27` 형식으로 씁니다.
+- **파일 맨 위의 빈 행을 유지합니다.** ExcelJS에서는 첫 번째 빈 행이 사라집니다.
+- 외부에서 받은 값을 CSV로 저장한다면 xcelljs 코어를 사용하세요. 값이 수식으로 실행되는 것을 막을 수 있습니다.
+
+```js
+import { Workbook } from '@xcelljs/core';
+
+const core = await Workbook.read(await wb.xlsx.writeBuffer());
+const csv = core.sheet('Data').toCsv({ escapeFormulas: true });
+```
+
+- `csv.read`와 `csv.write`는 시트 전체를 메모리에 올립니다. 대용량 파일에는 `@xcelljs/core`의 `readCsvStream`과
+  `CsvWriter`를 사용하세요.
+
+### 스트리밍 {#streaming}
+
+- **`await row.commit()`을 사용하면 메모리 사용량이 늘지 않습니다.** 출력 스트림이 행을 받을 때까지 기다리기
+  때문입니다. `await` 없이 호출하면 ExcelJS와 똑같이 동작합니다.
+- **오류는 늦어도 `await wb.commit()`에서 발생합니다.** 출력 스트림에서 난 오류도 포함됩니다.
+- **시트는 한 번에 하나씩 순서대로 저장합니다.** 앞 시트가 끝나지 않은 상태에서 다음 시트에 추가한 행은
+  메모리에 쌓이므로, 시트 하나를 마무리한 뒤 다음 시트를 시작하세요.
+- **이미 커밋한 내용은 바꿀 수 없습니다.** 첫 행을 커밋한 뒤 보기나 열을 설정하거나, 커밋한 시트를 수정하려고
+  하면 오류가 발생합니다. ExcelJS는 이런 변경을 알리지 않고 버립니다.
+- `useStyles` 값과 관계없이 스타일은 항상 저장됩니다.
+
+## ExcelJS로 만든 파일 점검 {#files-exceljs-has-written}
+
+ExcelJS로 만든 파일 중에는 Excel에서 열리지 않거나, 복구 메시지가 뜨거나, 일부 내용이 빠진 채 열리는 파일이
+있습니다. CLI로 이런 파일을 찾을 수 있습니다.
+
+```bash
+npx -p @xcelljs/cli xcell validate book.xlsx another.xlsx
+npx -p @xcelljs/cli xcell validate --fix book.xlsx -o fixed.xlsx # 고칠 수 있는 문제를 고친다
+```
+
+`--fix` 없이 실행하면 문제가 없을 때 0, 있을 때 1을 반환합니다. **`--fix`를 사용하면 해결하지 못한 문제가 종료
+코드의 기준이 됩니다.** 문제를 모두 해결해 `fixed.xlsx`를 저장했으면 0, 해결하지 못한 문제가 있으면 파일을
+저장하지 않고 1을 반환합니다. 명령이 잘못되었거나 파일을 읽고 쓰지 못한 경우는 모두 2입니다.
+
+검사 규칙은 모두 Excel에서 실제로 확인한 것이며, `xcell validate --rules`로 볼 수 있습니다.
+
+단, 검사로 찾을 수 없는 문제가 하나 있습니다. ExcelJS는 "굵게 해제"를 뜻하는 `<b val="0"/>`을 굵게로 잘못
+읽습니다. 그래서 ExcelJS로 읽고 다시 저장한 파일은 원래 굵지 않던 텍스트가 굵게 바뀌어 있을 수 있습니다.
+
+## xcelljs 코어로 전환하기 {#on-to-xcelljs-itself}
+
+compat으로 시작한 뒤 원하는 시점에 xcelljs 코어로 옮겨 갈 수 있습니다. `wb.xcelljs`와 `ws.core`로 코어의
+워크북과 시트에 접근할 수 있으므로 시트 단위로 조금씩 전환해도 됩니다.
+
+`xcell-codemod --native src`는 양쪽에서 의미가 완전히 같은 호출(`new Workbook()`, `addWorksheet`, 이름으로 찾는
+`getWorksheet`, `xlsx.writeBuffer()`)을 자동으로 바꿔 줍니다. 그 밖의 API를 사용하는 파일은 compat을 그대로
+쓰도록 남겨 두고 해당 위치를 알려 줍니다.
+
+가장 큰 차이는 셀입니다. 코어에서는 셀 값을 종류가 표시된 객체(`{ kind: 'number', value: 3 }`)로 읽고, 날짜를
+쓸 때 시간대를 지정해야 하며, 스타일을 대입하면 기존 스타일에 병합됩니다. 자세한 내용은
+[시작하기](guide/getting-started.md)와 한 페이지로 정리한 영문 가이드 [`llms.txt`](/llms.txt)를 참고하세요.

@@ -1,0 +1,57 @@
+name: Bug report
+description: Something xcelljs reads, writes or changes wrongly
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        A report needs a file and the code that shows the problem; one with neither is closed until they arrive.
+        **Attachments here are public**, so take out anything private first.
+        For a security problem, do not go on: open the **Security** tab and choose **Report a vulnerability**.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happens, and what should happen instead
+      description: If Excel says something when it opens the file, quote it.
+    validations:
+      required: true
+  - type: textarea
+    id: file
+    attributes:
+      label: The file
+      description: >-
+        Drag in the smallest workbook or CSV that shows it, zipped if GitHub will not take it as it is.
+        If no file is involved, write "none" and let the code below build the workbook.
+    validations:
+      required: true
+  - type: textarea
+    id: code
+    attributes:
+      label: The code
+      description: The shortest code, or `xcell` command, that shows it when run on that file.
+      render: ts
+    validations:
+      required: true
+  - type: dropdown
+    id: package
+    attributes:
+      label: Package
+      options:
+        - '@xcelljs/core'
+        - '@xcelljs/compat'
+        - '@xcelljs/cli'
+        - '@xcelljs/codemod'
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version, and where it runs
+      placeholder: '@xcelljs/core 0.1.0, Node.js 24.1 on macOS'
+    validations:
+      required: true
+  - type: input
+    id: producer
+    attributes:
+      label: What made the file, and what opens it
+      placeholder: saved by Excel for Mac 16.118, opened in LibreOffice 25.8

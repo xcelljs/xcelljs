@@ -1,0 +1,25 @@
+{
+  "name": "@xcelljs/docs",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Documentation site for xcelljs and its browser demo, built with VitePress.",
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "api": "typedoc && node scripts/korean-api.mjs",
+    "dev": "pnpm api && vitepress dev --port 7175 --strictPort",
+    "build": "pnpm api && vitepress build && node scripts/finish.mjs",
+    "preview": "vitepress preview --port 7176",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint .vitepress/*.ts playground scripts",
+    "lint:fix": "eslint .vitepress/*.ts playground scripts --fix"
+  },
+  "devDependencies": {
+    "@types/node": "catalog:",
+    "typedoc": "^0.28.20",
+    "typedoc-plugin-markdown": "^4.14.1",
+    "typescript": "catalog:",
+    "vitepress": "^1.6.4",
+    "@xcelljs/core": "workspace:*"
+  }
+}

@@ -1,0 +1,131 @@
+{
+  "$comment": "One entry per file in fixtures/xlsx. Generated files come from scripts/fixtures/generate.py; real-world files are added by hand with their origin and license.",
+  "files": [
+    {
+      "file": "xlsx/openpyxl-basic.xlsx",
+      "producer": "openpyxl 3.1.5",
+      "origin": "generated",
+      "features": [
+        "styles",
+        "formulas",
+        "dates",
+        "merged-cells",
+        "comments",
+        "vml",
+        "defined-names",
+        "freeze-panes",
+        "korean-text",
+        "content-types-last"
+      ],
+      "excelOpenable": true,
+      "valueOracle": true
+    },
+    {
+      "file": "xlsx/xlsxwriter-features.xlsx",
+      "producer": "XlsxWriter 3.2.9",
+      "origin": "generated",
+      "features": [
+        "shared-strings",
+        "table",
+        "chart",
+        "image",
+        "comments",
+        "data-validation",
+        "conditional-formatting",
+        "hyperlink",
+        "autofilter",
+        "header-footer",
+        "sheet-protection"
+      ],
+      "excelOpenable": true,
+      "valueOracle": true
+    },
+    {
+      "file": "xlsx/xlsxwriter-constant-memory.xlsx",
+      "producer": "XlsxWriter 3.2.9 (constant_memory)",
+      "origin": "generated",
+      "features": ["inline-strings", "2000-rows"],
+      "excelOpenable": true,
+      "valueOracle": true
+    },
+    {
+      "file": "xlsx/xlsxwriter-values.xlsx",
+      "producer": "XlsxWriter 3.2.9",
+      "origin": "generated",
+      "features": [
+        "rich-text",
+        "errors",
+        "booleans",
+        "formula-results",
+        "array-formula",
+        "dates",
+        "1900-leap-bug",
+        "time-only",
+        "korean-date-format",
+        "xstring-escape",
+        "control-characters",
+        "emoji"
+      ],
+      "excelOpenable": true,
+      "valueOracle": true
+    },
+    {
+      "file": "xlsx/xlsxwriter-date1904.xlsx",
+      "producer": "XlsxWriter 3.2.9",
+      "origin": "generated",
+      "features": ["date1904"],
+      "excelOpenable": true,
+      "valueOracle": true
+    },
+    {
+      "file": "xlsx/synthetic-preservation.xlsm",
+      "producer": "XlsxWriter 3.2.9 + scripts/fixtures/generate.py",
+      "origin": "generated",
+      "features": [
+        "macro-enabled",
+        "vba-project",
+        "calc-chain",
+        "custom-xml",
+        "custom-properties",
+        "orphan-part",
+        "non-ascii-part-name",
+        "zip-directory-entry",
+        "stored-entry"
+      ],
+      "excelOpenable": false,
+      "notes": "The VBA project is fake bytes; the file tests package preservation, not Excel rendering."
+    },
+    {
+      "file": "xlsx/synthetic-cells.xlsx",
+      "producer": "XlsxWriter 3.2.9 + scripts/fixtures/generate.py",
+      "origin": "generated",
+      "features": [
+        "namespace-prefix",
+        "shared-formula",
+        "inline-strings",
+        "inline-rich-text",
+        "implicit-row-numbers",
+        "implicit-cell-references",
+        "no-shared-strings-part",
+        "sheet-extLst"
+      ],
+      "excelOpenable": true,
+      "valueOracle": true,
+      "notes": "The worksheet is hand-written with an x: prefix, the way the .NET OpenXML SDK writes it."
+    },
+    {
+      "file": "xlsx/synthetic-ranges.xlsx",
+      "producer": "XlsxWriter 3.2.9 + hand-written sheet XML",
+      "origin": "generated",
+      "features": [
+        "ranged-hyperlink",
+        "formula-xml-comment",
+        "best-fit-column-width",
+        "inline-strings"
+      ],
+      "excelOpenable": false,
+      "valueOracle": false,
+      "$comment": "Not opened in Excel; the sheet XML is hand-written."
+    }
+  ]
+}

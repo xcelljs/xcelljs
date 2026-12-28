@@ -1,0 +1,105 @@
+{
+  "producer": "openpyxl 3.1.5",
+  "sheets": {
+    "Report": {
+      "A1": {
+        "type": "string",
+        "value": "Region"
+      },
+      "B1": {
+        "type": "string",
+        "value": "Q1"
+      },
+      "C1": {
+        "type": "string",
+        "value": "Q2"
+      },
+      "D1": {
+        "type": "string",
+        "value": "Q3"
+      },
+      "A2": {
+        "type": "string",
+        "value": "North"
+      },
+      "B2": {
+        "type": "number",
+        "value": 10
+      },
+      "C2": {
+        "type": "number",
+        "value": 20
+      },
+      "D2": {
+        "type": "number",
+        "value": 30
+      },
+      "A3": {
+        "type": "string",
+        "value": "South"
+      },
+      "B3": {
+        "type": "number",
+        "value": 15
+      },
+      "C3": {
+        "type": "number",
+        "value": 25
+      },
+      "D3": {
+        "type": "number",
+        "value": 35
+      },
+      "A4": {
+        "type": "string",
+        "value": "East"
+      },
+      "B4": {
+        "type": "number",
+        "value": 5
+      },
+      "C4": {
+        "type": "number",
+        "value": 10
+      },
+      "D4": {
+        "type": "number",
+        "value": 15
+      },
+      "B5": {
+        "type": "formula",
+        "formula": "=SUM(B2:B4)",
+        "result": {
+          "type": "number",
+          "value": 30
+        }
+      },
+      "A6": {
+        "type": "string",
+        "value": "Region"
+      },
+      "B6": {
+        "type": "string",
+        "value": "Q1"
+      },
+      "C6": {
+        "type": "string",
+        "value": "Q2"
+      },
+      "D6": {
+        "type": "string",
+        "value": "Q3"
+      },
+      "A12": {
+        "type": "string",
+        "value": "ExcelJS"
+      }
+    },
+    "Notes": {
+      "A1": {
+        "type": "string",
+        "value": "second sheet"
+      }
+    }
+  }
+}

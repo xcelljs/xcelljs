@@ -1,0 +1,27 @@
+packages:
+  - 'packages/*'
+  - 'apps/*'
+
+catalog:
+  '@types/node': ^26.6.12
+  '@vitest/coverage-v8': ^5.1.2
+  'tsdown': ^0.23.13
+  'typescript': ^6.0.3
+  'vite': ^8.4.6
+  'vitest': ^5.1.2
+
+allowBuilds:
+  esbuild: false
+
+# What these ask for has known vulnerabilities and no fixed release of its own.
+# None of it ships with a published package. Take a line out once the package
+# named first asks for a fixed version itself: `pnpm audit` tells.
+overrides:
+  'exceljs>unzipper': ^0.12.5
+  'exceljs>uuid': ^11.1.1
+  'typedoc>minimatch': ^11.0.8
+  'vitepress>vite': ^6.4.6
+
+# minimatch 11 has no `matchOne`, which TypeDoc calls. Goes with the line above.
+patchedDependencies:
+  typedoc@0.28.20: patches/typedoc@0.28.20.patch

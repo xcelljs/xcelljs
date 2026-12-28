@@ -1,0 +1,148 @@
+{
+  "producer": "openpyxl 3.1.5",
+  "sheets": {
+    "Values": {
+      "A1": {
+        "type": "string",
+        "value": "plain"
+      },
+      "B1": {
+        "type": "number",
+        "value": 42
+      },
+      "C1": {
+        "type": "boolean",
+        "value": true
+      },
+      "D1": {
+        "type": "formula",
+        "formula": "=NA()",
+        "result": {
+          "type": "error",
+          "value": "#N/A"
+        }
+      },
+      "E1": {
+        "type": "date",
+        "value": "2024-02-29T00:00:00.000"
+      },
+      "A2": {
+        "type": "string",
+        "value": "  leading and trailing  "
+      },
+      "B2": {
+        "type": "number",
+        "value": -0.1
+      },
+      "C2": {
+        "type": "boolean",
+        "value": false
+      },
+      "D2": {
+        "type": "formula",
+        "formula": "=1/0",
+        "result": {
+          "type": "error",
+          "value": "#DIV/0!"
+        }
+      },
+      "E2": {
+        "type": "date",
+        "value": "2024-03-05T14:30:15.250"
+      },
+      "A3": {
+        "type": "string",
+        "value": "line one\nline two"
+      },
+      "B3": {
+        "type": "number",
+        "value": 1.234567890123457e-300
+      },
+      "D3": {
+        "type": "formula",
+        "formula": "=\"text\"&\"result\"",
+        "result": {
+          "type": "string",
+          "value": "textresult"
+        }
+      },
+      "E3": {
+        "type": "time",
+        "value": "00:00:00.000"
+      },
+      "A4": {
+        "type": "string",
+        "value": "_x0041_ literal escape"
+      },
+      "B4": {
+        "type": "number",
+        "value": 9.87654321e21
+      },
+      "D4": {
+        "type": "formula",
+        "formula": "=TRUE()",
+        "result": {
+          "type": "boolean",
+          "value": true
+        }
+      },
+      "E4": {
+        "type": "date",
+        "value": "1900-02-28T00:00:00.000"
+      },
+      "A5": {
+        "type": "string",
+        "value": "control _x0001_ char"
+      },
+      "B5": {
+        "type": "number",
+        "value": 3.5
+      },
+      "D5": {
+        "type": "formula",
+        "formula": "=SUM(B1:B2)",
+        "result": {
+          "type": "number",
+          "value": 41.9
+        }
+      },
+      "E5": {
+        "type": "date",
+        "value": "1900-03-01T00:00:00.000"
+      },
+      "A6": {
+        "type": "string",
+        "value": "한글 😀 text"
+      },
+      "D6": {
+        "type": "formula",
+        "formula": "=B1:B2*2",
+        "array": "D6:D7",
+        "result": {
+          "type": "number",
+          "value": 84
+        }
+      },
+      "E6": {
+        "type": "time",
+        "value": "18:00:00.000"
+      },
+      "A7": {
+        "type": "string",
+        "value": "normal bold and red italic"
+      },
+      "D7": {
+        "type": "number",
+        "value": 0
+      },
+      "E7": {
+        "type": "date",
+        "value": "2026-11-05T00:00:00.000"
+      },
+      "E8": {
+        "type": "date",
+        "value": "2023-03-15T00:00:00.000"
+      }
+    }
+  }
+}

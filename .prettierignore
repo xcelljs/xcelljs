@@ -1,0 +1,8 @@
+node_modules
+dist
+.turbo
+coverage
+pnpm-lock.yaml
+apps/docs/api
+apps/docs/ko/api
+.vitepress/cache

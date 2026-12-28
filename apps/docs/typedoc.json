@@ -1,0 +1,19 @@
+{
+  "$schema": "https://typedoc.org/schema.json",
+  "plugin": ["typedoc-plugin-markdown"],
+  "entryPoints": ["../../packages/xcelljs/src/index.ts"],
+  "tsconfig": "../../packages/xcelljs/tsconfig.json",
+  "out": "api",
+  "name": "API",
+  "readme": "none",
+  "disableSources": true,
+  "excludeInternal": true,
+  "excludePrivate": true,
+  "hideGenerator": true,
+  "hidePageHeader": true,
+  "hideBreadcrumbs": true,
+  "githubPages": false,
+  "entryFileName": "index",
+  "parametersFormat": "table",
+  "treatWarningsAsErrors": true
+}

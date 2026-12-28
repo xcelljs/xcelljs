@@ -1,0 +1,139 @@
+name: CI
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Format, Lint, Typecheck, Build, Test
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v6
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: pnpm
+
+      # Some tests check what xcelljs writes with openpyxl, and skip themselves
+      # without it. They run `python3 -I`, which sees no per-user packages.
+      - name: Setup Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: '3.13'
+
+      - name: Install openpyxl
+        run: |
+          python3 -m pip install openpyxl==3.1.5
+          python3 -I -c 'import openpyxl'
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Format check
+        run: pnpm format:check
+
+      - name: Lint
+        run: pnpm lint
+
+      - name: Test policy
+        run: pnpm check:tests
+
+      # The documentation site is built and its links checked here too.
+      - name: Build
+        run: pnpm build
+
+      - name: Typecheck
+        run: pnpm typecheck
+
+      - name: Test
+        run: pnpm test
+
+      - name: Coverage
+        run: pnpm test:coverage
+
+  test:
+    name: Test (${{ matrix.os }}, Node.js ${{ matrix.node }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            node: 22
+          - os: windows-latest
+            node: 24
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v6
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: ${{ matrix.node }}
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      # The Python and unzip on these machines are not ours; `check` runs the
+      # tests that use them.
+      - name: Test
+        env:
+          XCELLJS_SKIP_EXTERNAL: '1'
+        run: pnpm turbo test --filter='./packages/*'
+
+  # Workspace tests resolve the packages through the workspace, so they cannot
+  # see what a consumer installs.
+  packaging-smoke:
+    name: Packaging smoke test
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v6
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build packages
+        run: pnpm turbo build --filter='./packages/*'
+
+      - name: Pack
+        run: pnpm -r --filter='./packages/*' pack --pack-destination "$RUNNER_TEMP/packed"
+
+      - name: Smoke test
+        run: node scripts/smoke-packages.mjs "$RUNNER_TEMP/packed"
+
+      # The oldest version `engines` allows. The build tools need a newer one.
+      - name: Setup Node.js 22.13.0
+        uses: actions/setup-node@v7
+        with:
+          node-version: 22.13.0
+
+      - name: Smoke test on Node.js 22.13.0
+        run: node scripts/smoke-packages.mjs "$RUNNER_TEMP/packed"

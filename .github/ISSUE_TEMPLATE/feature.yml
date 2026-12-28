@@ -1,0 +1,26 @@
+name: Feature request
+description: Something xcelljs cannot do yet
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        xcelljs does not calculate formulas, render, convert to PDF or HTML, read other document formats, open encrypted files or ship an MCP server.
+        The README says more under "What xcelljs does not do"; requests for those are closed.
+  - type: textarea
+    id: goal
+    attributes:
+      label: What you are trying to get done
+    validations:
+      required: true
+  - type: textarea
+    id: excel
+    attributes:
+      label: How you do it in Excel, or in another library
+      description: A small workbook made in Excel that has it helps more than anything else. Attachments are public.
+    validations:
+      required: true
+  - type: textarea
+    id: now
+    attributes:
+      label: What you do in the meantime

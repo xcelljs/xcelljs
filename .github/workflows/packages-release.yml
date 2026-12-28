@@ -1,0 +1,266 @@
+name: Packages Release
+
+# Started by `pnpm release[:patch|:minor|:major]`, which pushes a trigger tag.
+# The npm Trusted Publisher of every published package must reference this
+# workflow file name (packages-release.yml).
+#
+# Actions are pinned to commits in this file: a tag can be moved, and what it
+# points at would run beside the release credentials. Dependabot proposes the
+# updates.
+on:
+  push:
+    tags:
+      - 'packages-release-*'
+
+concurrency:
+  group: packages-release
+  # Keep every trigger queued instead of silently cancelling pending runs.
+  queue: max
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  # Dependency and build-tool code runs in this job and nowhere else, so this
+  # job holds no release credentials: no GitHub App token, no `id-token`, and
+  # the checkout credentials are not persisted. Deferring the token to a later
+  # step of a single job would not have been a boundary — every step of a job
+  # shares one machine and one user, so a background process left behind by
+  # `pnpm install` or the build outlives the step that started it and can read a
+  # later step's environment or `.git/config`. Two jobs are two machines.
+  #
+  # What a compromised build can still do is corrupt the packages' `dist`. That
+  # reaches the registry only as a staged version a maintainer approves with
+  # 2FA, and never reaches a token that can push to `main`.
+  build:
+    name: Build packages
+    runs-on: ubuntu-latest
+    steps:
+      # Re-checked in `release`, which trusts nothing from this job. Here it
+      # only rejects a malformed tag before paying for an install and a build.
+      - name: Parse release level
+        id: level
+        run: |
+          if [[ ! "$GITHUB_REF_NAME" =~ ^packages-release-(none|patch|minor|major)-[0-9]{14}$ ]]; then
+            echo "ERROR: Invalid release tag: $GITHUB_REF_NAME" >&2
+            exit 1
+          fi
+          echo "level=${BASH_REMATCH[1]}" >> "$GITHUB_OUTPUT"
+
+      # The trigger tag's own commit, which `release` separately requires to be
+      # the latest main.
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - name: Setup Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      # `VERSION` is in the core's code, so the version is raised before the
+      # build. `release` raises its own checkout again, and refuses a `dist`
+      # built at another version.
+      - name: Raise the version
+        if: steps.level.outputs.level != 'none'
+        run: node scripts/version.mjs "${{ steps.level.outputs.level }}"
+
+      - name: Build packages
+        run: pnpm turbo build --filter='./packages/*' --force
+
+      # `packages/*/dist` is the only thing that crosses into `release`, and it
+      # is used there for the npm tarballs alone — never for a commit, since the
+      # release commit is produced by `release` from its own checkout and stages
+      # only the files that hold the version. `release`
+      # deliberately takes no job output from here either: an output
+      # interpolated into a `run:` block would be a way back in.
+      #
+      # upload-artifact preserves the directory levels below the first wildcard,
+      # so the artifact holds `xcelljs/dist/...` and a download into
+      # `path: packages` restores `packages/xcelljs/dist/...`. If that path
+      # assumption is ever wrong, publish-packages.mjs checks the build output
+      # before it pushes anything and stops the run while main is untouched.
+      - name: Upload build output
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: packages-dist
+          path: packages/*/dist
+          if-no-files-found: error
+          retention-days: 1
+
+  # Holds the release credentials and runs no project dependency or build-tool
+  # code: no `pnpm install`, no build. `scripts/publish-packages.mjs` needs no
+  # `node_modules` — git, `pnpm pack` and `npm stage publish`
+  # only, and nothing is installed. The npm the runner ships with either
+  # satisfies the staged publishing floor or the run fails. npm itself is
+  # trusted here and has to be, since it is what talks to the registry. pnpm is
+  # trusted on the same terms: `packageManager` pins its version, and it is the
+  # tool that rewrites the `workspace:` and `catalog:` ranges.
+  release:
+    name: Bump, Pack, Push and Stage
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write # npm Trusted Publishing (OIDC) and provenance
+    steps:
+      - name: Parse release level
+        id: level
+        run: |
+          if [[ ! "$GITHUB_REF_NAME" =~ ^packages-release-(none|patch|minor|major)-[0-9]{14}$ ]]; then
+            echo "ERROR: Invalid release tag: $GITHUB_REF_NAME" >&2
+            exit 1
+          fi
+          echo "level=${BASH_REMATCH[1]}" >> "$GITHUB_OUTPUT"
+
+      # No `cache: pnpm`: this job installs nothing, and restoring the cache
+      # would pull a pnpm store the build job wrote into the credentialed job.
+      # With no install it does not need the repository either, so the step is
+      # ordered before the checkout.
+      - name: Setup Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          registry-url: 'https://registry.npmjs.org'
+
+      # Staged publishing needs npm >= 11.15.0; Trusted Publishing alone needs
+      # only 11.5.1, so this gate is the higher of the two on purpose.
+      #
+      # It fails rather than upgrading. `npm install -g npm@latest` would fetch
+      # unpinned code into the job that holds the release credentials, and
+      # ordering it before the app token would not have contained it: a process
+      # it leaves behind outlives its step and can read the token afterwards,
+      # which is the same reasoning that put the build in a separate job. The
+      # `id-token` permission is job-wide and cannot be narrowed to a step
+      # either, so the containment has to be that no third-party code runs here
+      # at all, not that it runs early.
+      #
+      # Node 24 has bundled npm >= 11.16.0 since 24.18.0, so this never fires
+      # today. If a future Node ships an older npm, pin `node-version` to a
+      # release that does not. The gate runs before publish-packages.mjs, so a
+      # failure here leaves `main` untouched and a new trigger tag retries
+      # cleanly.
+      - name: Ensure npm supports staged publishing
+        run: |
+          npm_version="$(npm --version)"
+          echo "npm $npm_version"
+          if [ "$(printf '%s\n' 11.15.0 "$npm_version" | sort -V | head -n1)" != "11.15.0" ]; then
+            echo "ERROR: npm $npm_version cannot stage a publish; >= 11.15.0 is required." >&2
+            echo "Pin this job's node-version to a release bundling npm >= 11.15.0." >&2
+            exit 1
+          fi
+
+      - name: Create release bot token
+        id: app-token
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          client-id: ${{ vars.RELEASE_BOT_CLIENT_ID }}
+          private-key: ${{ secrets.RELEASE_BOT_PRIVATE_KEY }}
+          permission-contents: write
+
+      # Check out main (not the tag commit) so the release commit is created on
+      # top of the latest main and pushed with the bot token.
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          fetch-depth: 0
+          token: ${{ steps.app-token.outputs.token }}
+
+      - name: Check tag points to latest main
+        run: |
+          tag_sha="$(git rev-parse "refs/tags/$GITHUB_REF_NAME^{commit}")"
+          main_sha="$(git rev-parse HEAD)"
+          if [ "$tag_sha" != "$main_sha" ]; then
+            echo "ERROR: Tag commit ($tag_sha) is not the latest main commit ($main_sha)." >&2
+            exit 1
+          fi
+
+      # After the checkout, because pnpm/action-setup reads the version from the
+      # `packageManager` field of the checked-out root package.json. pnpm is
+      # here for `pnpm pack` alone — it rewrites the `workspace:` and `catalog:`
+      # ranges — and never for an install.
+      - name: Setup pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      # After the checkout, which cleans the workspace. publish-packages.mjs
+      # checks that the expected files actually arrived before it pushes
+      # anything.
+      - name: Download build output
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: packages-dist
+          path: packages
+
+      - name: Configure git identity
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          APP_SLUG: ${{ steps.app-token.outputs.app-slug }}
+        run: |
+          user_id="$(gh api "/users/${APP_SLUG}[bot]" --jq .id)"
+          git config user.name "${APP_SLUG}[bot]"
+          git config user.email "${user_id}+${APP_SLUG}[bot]@users.noreply.github.com"
+
+      - name: Bump, pack, push and stage
+        run: node scripts/publish-packages.mjs "${{ steps.level.outputs.level }}"
+
+      # The version tag is pushed by publish-packages.mjs; this turns it into an
+      # entry on the repository's Releases page. It runs after a successful
+      # stage publish, so the entry appears before the npm versions are
+      # approved — the tag and the code it points at are already on main at that
+      # moment.
+      - name: Create GitHub release
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+        run: |
+          tag="v$(node -p "require('./package.json').version")"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            echo "Release $tag already exists; leaving it unchanged." | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
+          # Pin the notes baseline to the previous version tag. The gh manual
+          # does not say what baseline it picks when no prior Release exists,
+          # and this repository also carries packages-release-* tags, so
+          # --match 'v*' selects version tags only. The baseline follows the
+          # commit history rather than version ordering, so a stray higher tag
+          # elsewhere cannot become the starting point.
+          previous="$(git describe --tags --abbrev=0 --match 'v*' "$tag^" 2>/dev/null || true)"
+          args=(--title "$tag" --generate-notes --verify-tag)
+          if [ -n "$previous" ]; then
+            args+=(--notes-start-tag "$previous")
+            echo "Generating notes since $previous."
+          fi
+
+          # A missing Release entry does not undo a release: the commit, the tag
+          # and the staged npm versions are all in place by now. Failing the job
+          # here would mark a finished release as failed, and the usual answer
+          # to that — re-triggering — bumps the versions again, while level
+          # `none` cannot recover either because the versions are already
+          # staged. So the gap is reported and the run is allowed to finish.
+          if gh release create "$tag" "${args[@]}"; then
+            echo "Created release $tag." >> "$GITHUB_STEP_SUMMARY"
+          else
+            {
+              echo "### :warning: Release $tag has no Releases entry"
+              echo
+              echo "\`gh release create\` failed. Only the Releases entry is missing: the commit, the tag and the staged npm versions are all in place, and they still need 2FA approval."
+              echo "Add the entry with:"
+              echo
+              echo "\`\`\`"
+              echo "gh release create $tag --title $tag --generate-notes --verify-tag${previous:+ --notes-start-tag $previous}"
+              echo "\`\`\`"
+              echo
+              echo "Or on the Releases page: Draft a new release, choose the existing tag \`$tag\`, then Generate release notes."
+              echo "Do not re-run this workflow or push another trigger tag: that would release a new version."
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi

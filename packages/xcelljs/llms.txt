@@ -1,0 +1,170 @@
+# xcelljs
+
+> TypeScript library that reads, edits, writes and streams Excel workbooks (.xlsx, .xlsm, .xltx, .xltm) and CSV without breaking them. No runtime dependencies. Runs in Node.js 22.13+, Bun, Deno, browsers and edge runtimes. ESM only.
+
+The package is `@xcelljs/core`. xcelljs is the name of the project, and npm has no package called that.
+
+This file is for coding agents: what the types alone do not say. It ships with the package, so it describes the version it came with. Every member has a doc comment in `dist/index.d.ts`; look there for a signature rather than guessing one, and do not carry names over from ExcelJS or SheetJS.
+
+## Rules that differ from what you may expect
+
+- **A cell's value is read as a tagged object, not a primitive.** `cell.value` is `{ kind: 'number', value: 3 }`, `{ kind: 'empty' }` and so on. Switch on `kind`. `cell.text` is the value as plain text, not formatted with the number format. Assigning takes plain strings, numbers, booleans and `null`.
+- **A JS `Date` cannot be assigned.** Use `cell.setDate(date, 'utc' | 'local')`: a cell holds a wall-clock time, so the zone is yours to choose. Without a `numberFormat` of your own Excel shows it as its short date.
+- **Values and styles come back frozen.** Change them by assignment: `cell.style = { font: { bold: true } }`. The assignment is merged into the style the cell has, and changes that cell only.
+- **Formulas are written, never calculated.** Excel works them out on opening. Until it has, `value.result` is missing.
+- **Rows and columns count from 1.** `ws.cell('B2')` is `ws.cell(2, 2)`. In a streamed `addRow(values)`, `values[0]` is column A.
+- **`wb.sheet(name)` may be `undefined`.** A new `Workbook()` has no sheet: call `addSheet` first, or `write()` throws.
+- **There is no file API.** `read` takes bytes, a `Blob` or a `ReadableStream`; `write` gives a `Uint8Array`. Read and write files yourself.
+- **What xcelljs cannot do right, it refuses** with an `XcellError` whose message names the cause, leaving the workbook as it was. Read the message; do not retry the same call.
+
+## Create a workbook
+
+```ts
+import { Workbook } from '@xcelljs/core';
+
+const wb = new Workbook();
+const ws = wb.addSheet('Sales');
+ws.row(1).style = { font: { bold: true } }; // first: new cells take it
+const header = ['Item', 'Qty', 'Price', 'Total', 'Sold'];
+header.forEach((name, i) => (ws.cell(1, i + 1).value = name));
+ws.cell('A2').value = 'Pen';
+ws.cell('B2').value = 3;
+ws.cell('C2').value = 1.5;
+ws.cell('D2').formula = 'B2*C2'; // no leading "=" needed
+ws.cell('E2').setDate(new Date(Date.UTC(2026, 0, 31)), 'utc');
+ws.cell('E2').style = { numberFormat: 'yyyy-mm-dd' };
+ws.column('A').width = 24;
+ws.frozen = { rows: 1 };
+ws.merge('A4:C4');
+const bytes = await wb.write(); // Uint8Array
+```
+
+## Read a workbook
+
+```ts
+import { Workbook, toJsDate } from '@xcelljs/core';
+
+const wb = await Workbook.read(bytes);
+const ws = wb.sheet('Sales');
+if (!ws) throw new Error('no such sheet');
+const rows: unknown[][] = [];
+for (const r of ws.rowNumbers()) {
+  const row: unknown[] = [];
+  for (const c of ws.rowCells(r)) {
+    const { value } = ws.cell(r, c);
+    // A formula carries the result Excel saved, if it saved one.
+    const v = value.kind === 'formula' ? value.result : value;
+    if (v === undefined || v.kind === 'empty') row[c - 1] = null;
+    else if (v.kind === 'date') row[c - 1] = toJsDate(v.value, 'utc');
+    // An error is its code, such as '#N/A'.
+    else if (v.kind === 'error') row[c - 1] = v.code;
+    else if (v.kind === 'richText')
+      row[c - 1] = v.runs.map((run) => run.text).join('');
+    else row[c - 1] = v.value; // number, string or boolean
+  }
+  rows.push(row);
+}
+```
+
+`rowNumbers()` and `rowCells(r)` list what the sheet holds and skip what it does not, so do not count up to a last row.
+
+## Edit a workbook
+
+Everything xcelljs does not model is kept, so read the file and change it rather than building a new one from its values.
+
+```ts
+import { Workbook } from '@xcelljs/core';
+
+const wb = await Workbook.read(bytes);
+const ws = wb.sheet('Sales')!;
+ws.insertRows(2, 1); // formulas, tables, charts, … follow
+ws.cell('A2').value = 'Ink';
+ws.cell('A1').note = 'Checked'; // a note, Excel's old comment
+ws.cell('A2').hyperlink = 'https://example.com';
+ws.addDataValidation('B2:B9', { type: 'list', values: ['1', '2'] });
+ws.addTable({ name: 'Sales', ref: 'A1:E3' }); // names from row 1
+const edited = await wb.write();
+```
+
+Also on a sheet: `ws.addImage`, `ws.addConditionalFormat`, `ws.setPageSetup`, `ws.setHeaderFooter`, `ws.protect`, `ws.autoFilter`, `ws.tabColor`, `ws.deleteRows`, `ws.insertColumns`, `ws.deleteColumns`. On a workbook: `wb.copySheet`, `wb.removeSheet`, `wb.setName`, `wb.properties`, `wb.defaultFont`.
+
+## Large files
+
+Rows are written and read one at a time and not kept, so memory does not grow with their number. **Something must read `writer.readable` while you write**: awaiting `close()` first never finishes.
+
+```ts
+import { WorkbookWriter } from '@xcelljs/core';
+
+const writer = new WorkbookWriter();
+const saved = writer.readable.pipeTo(destination); // do not await yet
+const out = writer.addSheet('Data');
+await out.addRow(['Name', 'Qty']);
+for (let i = 1; i <= 1000; i++) await out.addRow([`Item ${i}`, i]);
+await writer.close();
+await saved;
+```
+
+```ts
+import { WorkbookReader } from '@xcelljs/core';
+
+const reader = await WorkbookReader.open(file);
+let sum = 0;
+for await (const row of reader.sheet('Data')!.rows()) {
+  const qty = row.cell(2)?.value; // or row.values, from column A
+  if (qty?.kind === 'number') sum += qty.value;
+}
+```
+
+In Node.js, `destination` is `Writable.toWeb(createWriteStream(path))`, and `file` may be `await openAsBlob(path)`, which is read in place. Rows are written in order and one sheet at a time: `await out.commit()` before the next `addSheet`.
+
+What does stay in memory:
+
+- **Reading a `ReadableStream`**: the whole file, still compressed, before the first row. To avoid that, pass a `Blob` or `File`.
+- **Reading anything**: the shared strings and the styles. A file with millions of distinct texts needs room for them.
+- **Writing**: the styles, and a sheet's notes, hyperlinks, images and the like until it is committed. With `new WorkbookWriter({ sharedStrings: true })`, every distinct text too.
+
+## CSV
+
+```ts
+import { Workbook } from '@xcelljs/core';
+
+const wb = Workbook.readCsv('id,name\n007,Kim'); // or bytes
+const id = wb.sheets[0]!.cell('A2').value; // the string '007'
+const csv = wb.sheets[0]!.toCsv({ escapeFormulas: true });
+```
+
+`toCsv` gives UTF-8 bytes with a BOM, without which Excel may misread text that is not ASCII; `toCsvText` gives a string. There is no BOM with `bom: false`, or in CP949, which has none. Pass `escapeFormulas` when the values came from other people. `encoding: 'cp949'` reads and writes Korean Windows files. `readCsvStream` and `CsvWriter` work a row at a time.
+
+## Check a file
+
+You cannot see whether Excel will ask to repair a file. `validate` looks for the known causes, in a file from any library; an empty list means none of those was found, not that Excel has opened it.
+
+```ts
+import { validate } from '@xcelljs/core';
+
+const findings = await validate(bytes);
+for (const { rule, part, where, message } of findings)
+  console.log(`${rule}: ${part} ${where}: ${message}`);
+```
+
+From a shell, without writing code (exit code 1 when something is found):
+
+```bash
+npx -p @xcelljs/cli xcell validate out.xlsx
+npx -p @xcelljs/cli xcell inspect --json out.xlsx
+npx -p @xcelljs/cli xcell convert out.xlsx -o out.csv
+```
+
+Do not shorten this to `npx xcell`: unless `@xcelljs/cli` is installed, that fetches an unrelated package.
+
+## Files from other people
+
+Treat what a file holds as user input: cell text, sheet names and hyperlinks are passed on as they are. For uploads, lower the limits, as in `Workbook.read(bytes, { limits: { maxCells: 1_000_000 } })`, and read in a worker you can end, since a read has no time limit.
+
+## Not supported
+
+Calculating formulas, rendering, PDF or HTML, encrypted files, `.xls`, `.xlsb`, `.ods`, and creating charts or pivot tables (those in a file are kept). Do not look for an option: there is none.
+
+## Moving from ExcelJS
+
+`@xcelljs/compat` has the ExcelJS API on top of this library: change the import and most code runs. `npx -p @xcelljs/codemod xcell-codemod --check .` says how many imports it would change, without listing them, and writes nothing. **It does not look for ExcelJS features compat lacks**, such as assigning `workbook.model`: compat refuses those with an error when the code runs, so run the project's tests after the change.
