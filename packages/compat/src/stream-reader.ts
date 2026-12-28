@@ -17,6 +17,7 @@ import {
 } from '@xcelljs/core';
 
 import { Emitter } from './events';
+import { pathToOpen } from './files';
 import { bytesOf } from './input';
 import { definePending } from './pending';
 import { Range } from './range';
@@ -94,14 +95,14 @@ function checkOptions(options: WorkbookReaderOptionsLike): void {
 
 export class WorkbookReader extends Emitter {
   private options: WorkbookReaderOptionsLike;
-  private readonly bytes: ReaderInput;
+  private readonly source: Source;
 
   constructor(
     input: ReaderInput | string,
     options: WorkbookReaderOptionsLike = {},
   ) {
     super();
-    this.bytes = takeInput(input);
+    this.source = sourceOf(input);
     checkOptions(options);
     this.options = options;
   }
@@ -167,7 +168,7 @@ export class WorkbookReader extends Emitter {
     input?: ReaderInput | string,
     options?: WorkbookReaderOptionsLike,
   ): {
-    bytes: ReaderInput;
+    source: Source;
     options: WorkbookReaderOptionsLike;
     held: Workbook;
   } {
@@ -176,7 +177,7 @@ export class WorkbookReader extends Emitter {
       this.options = options;
     }
     return {
-      bytes: input === undefined ? this.bytes : takeInput(input),
+      source: input === undefined ? this.source : sourceOf(input),
       options: this.options,
       // One workbook for the whole read, so a cell names the sheet it is
       // really in and the sheets read so far — and a read of its own, so
@@ -186,24 +187,31 @@ export class WorkbookReader extends Emitter {
   }
 
   private async *sheets(reading: {
-    bytes: ReaderInput;
+    source: Source;
     options: WorkbookReaderOptionsLike;
     held: Workbook;
   }): AsyncGenerator<WorksheetReader> {
     if (reading.options.worksheets === 'ignore') return;
-    const core = await CoreWorkbookReader.open(await bytesOf(reading.bytes));
+    const core = await CoreWorkbookReader.open(
+      await bytesOf(await reading.source()),
+    );
     for (const sheet of core.sheets)
       yield new WorksheetReader(this, sheet, reading.options, reading.held);
   }
 }
 
-/** The bytes to read: ExcelJS takes a file name here, and compat does not. */
-function takeInput(input: ReaderInput | string): ReaderInput {
-  if (typeof input === 'string')
-    throw new XcellError(
-      '@xcelljs/compat does not read a file by name; give it the bytes or a stream instead (see https://xcelljs.github.io/xcelljs/migration)',
-    );
-  return input;
+/** What is to be read, opened when the reading begins. */
+type Source = () => ReaderInput | Promise<ReaderInput>;
+
+/** A string is a file's path here, as it is to ExcelJS. */
+function sourceOf(input: ReaderInput | string): Source {
+  return typeof input === 'string'
+    ? pathToOpen(
+        input,
+        'reading a file by its name',
+        'give the bytes or a stream',
+      )
+    : () => input;
 }
 
 /** One sheet of a streaming read: its name, and its rows as they come. */

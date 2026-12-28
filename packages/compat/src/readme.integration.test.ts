@@ -918,8 +918,7 @@ describe('README: Cell Comments', () => {
 describe('README: File I/O — CSV', () => {
   it('reads a csv from a stream, as the README does', async () => {
     // README: `const worksheet = await workbook.csv.read(stream);`.
-    // `readFile` is left out: compat does not reach for Node
-    // (apps/docs/migration.md), and `read` takes the text or the bytes too.
+    // `readFile` is in `files.integration.test.ts`.
     const workbook = new ExcelJS.Workbook();
     const stream = Readable.from(['id,name\n1,Ada\n']);
     const worksheet = await workbook.csv.read(stream);
@@ -1119,8 +1118,8 @@ describe('README: Streaming I/O — Streaming XLSX Reader', () => {
     const sheet = made.addWorksheet('S');
     sheet.addRow(['a', 1]);
     sheet.addRow(['b', 2]);
-    // The README reads a file by name; compat is given the bytes
-    // instead, since it does not reach for Node (apps/docs/migration.md).
+    // The README reads a file by name (`files.integration.test.ts` does);
+    // the bytes are read the same way.
     const file = await made.xlsx.writeBuffer();
 
     const workbookReader = new ExcelJS.stream.xlsx.WorkbookReader(file);
@@ -1433,11 +1432,11 @@ describe('README: Images', () => {
   it('runs the background and hyperlink snippets, and names what is left', () => {
     const workbook = new ExcelJS.Workbook();
     const worksheet = workbook.addWorksheet('S');
-    // The README reads an image by filename; compat has no file system
-    // under it.
+    // The README reads an image by filename, which is read there and then:
+    // `files.integration.test.ts` reads one that is there.
     expect(() =>
       workbook.addImage({ filename: 'path/to/image.jpg', extension: 'jpeg' }),
-    ).toThrow(/does not support `filename`/);
+    ).toThrow('File not found: path/to/image.jpg');
     const id = workbook.addImage({ buffer, extension: 'png' });
     // "set background"
     worksheet.addBackgroundImage(id);

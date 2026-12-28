@@ -103,18 +103,9 @@ describe('apps/docs/migration.md', () => {
         ws.getCell('D1').value = 'y';
       },
     ],
-    [
-      'a picture’s filename',
-      () =>
-        sheet().wb.addImage({ filename: 'a.png', extension: 'png' } as never),
-    ],
     ['a picture over one cell', () => sheet().ws.addImage(0, 'B2')],
     ['NaN', () => (sheet().ws.getCell('A1').value = NaN)],
     ['half an emoji', () => (sheet().ws.getCell('A1').value = '\ud83d')],
-    [
-      'a writer’s filename',
-      () => new ExcelJS.stream.xlsx.WorkbookWriter({ filename: 'a' } as never),
-    ],
     [
       'overlapping merges',
       () => {
@@ -188,7 +179,6 @@ describe('apps/docs/migration.md', () => {
     const back = new ExcelJS.Workbook();
     await back.xlsx.read(Readable.from([Buffer.from(bytes)]));
     expect(back.worksheets[0]!.getCell('B2').value).toBe(2);
-    expect('readFile' in wb.xlsx || 'writeFile' in wb.csv).toBe(false);
   });
 
   it('is right about CSV', async () => {

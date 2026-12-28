@@ -16,7 +16,9 @@ describe('the csv options compat carries', () => {
     );
     expect(read({ parserOptions: { quote: "'" } })).toThrow('`parserOptions`');
     expect(read({ dateFormats: 'DD/MM/YYYY' })).toThrow('is an array');
-    expect(write({ encoding: 'x' })).toThrow('`encoding` in csv write options');
+    expect(write({ encoding: 'latin1' })).toThrow(/as UTF-8, not "latin1"/);
+    expect(write({ encoding: 'utf8' })).not.toThrow();
+    expect(write({ encoding: 'UTF-8' })).not.toThrow();
     expect(write({ formatterOptions: { transform: () => 1 } })).toThrow(
       '`transform` in csv write `formatterOptions`',
     );
