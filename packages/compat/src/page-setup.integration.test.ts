@@ -699,7 +699,10 @@ describe('page breaks', () => {
 
   it('refuses more page breaks than Excel holds', () => {
     const ws = new Workbook().addWorksheet('S');
-    for (let row = 1; row <= 1026; row++) ws.getRow(row).addPageBreak();
+    // Set at once: adding one reads the ones before it again, and a busy
+    // machine counting coverage took over 30 seconds to add them all.
+    ws.core.rowPageBreaks = Array.from({ length: 1025 }, (_, at) => at + 1);
+    ws.getRow(1026).addPageBreak();
     expect(ws.rowBreaks).toHaveLength(1026);
     expect(() => ws.getRow(1027).addPageBreak()).toThrow(
       /a sheet holds 1026 row page breaks, not 1027/,
