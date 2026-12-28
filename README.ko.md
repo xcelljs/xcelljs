@@ -1,3 +1,5 @@
+<img src="apps/docs/public/logo.svg" alt="" width="72">
+
 # xcelljs
 
 [English](README.md) | 한국어

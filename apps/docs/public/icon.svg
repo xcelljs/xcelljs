@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <title>xcelljs</title>
+  <rect width="64" height="64" fill="#3e63dd" />
+  <g transform="translate(12.16 12.16) scale(.62)">
+    <g fill="none" stroke="#fff" stroke-linecap="round">
+      <path stroke-width="7" d="M57 37V14a7 7 0 0 0-7-7H14a7 7 0 0 0-7 7v36a7 7 0 0 0 7 7h23" />
+      <path stroke-width="8" d="M22.5 22.5l19 19m0-19l-19 19" />
+    </g>
+    <rect x="46" y="46" width="15" height="15" rx="3.5" fill="#ffb224" />
+  </g>
+</svg>

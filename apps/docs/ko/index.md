@@ -6,6 +6,9 @@ hero:
   name: xcelljs
   text: 원본을 망가뜨리지 않는 Excel 라이브러리
   tagline: TypeScript로 .xlsx와 CSV 파일을 읽고, 편집하고, 저장하세요. 대용량 스트리밍도 지원하며 의존성이 없습니다.
+  image:
+    src: /logo.svg
+    alt: ''
   actions:
     - theme: brand
       text: 시작하기
