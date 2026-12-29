@@ -24,6 +24,10 @@ is none. Spaces after a closing quote are dropped, so `"A" ,b` is `A` and `b`. A
 inside a field that did not start with one, as in `5" pipe`, is a character like any
 other, and with `quote: false` every `"` is.
 
+**For a file with spaces after its commas, set `spaceBeforeQuote: true`.** Then `a, "b,c"`
+is `a` and `b,c`. Without it a field with a space before the quote does not start with
+one, and that line is three fields. The space in `a, b` is kept either way.
+
 **Turn on `escapeFormulas` when the values came from other people.** Excel calculates
 a field that says `=1+1`. With this option it is written with a `'` before it.
 

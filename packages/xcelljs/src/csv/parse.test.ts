@@ -95,6 +95,8 @@ describe('CsvParser', () => {
     ['"a\nb"\n"c', [['a\nb']], 'row 2, field 1', NEVER],
     // The delimiter is the one in force, and the line naming it is no row.
     ['sep=;\n"A" ;b\n"A",b', [['A', 'b']], 'row 2, field 1', 'closes before ","'], // prettier-ignore
+    ['a, "b" c', [], 'row 1, field 2', 'closes before "c"', { spaceBeforeQuote: true }], // prettier-ignore
+    ['a, "b,c\n', [], 'row 1, field 2', NEVER, { spaceBeforeQuote: true }],
     ['"A"\tb\n"A",b', [['A', 'b']], 'row 2, field 1', 'closes before ","', { delimiter: '\t' }], // prettier-ignore
   ];
   it.each(refused)(
@@ -131,6 +133,40 @@ describe('CsvParser', () => {
     for (const [text, , , , options] of refused)
       expect(() => parse(text, { ...options, quote: false })).not.toThrow();
     expect(parse('"A"x,"b\n', { quote: false })).toEqual([['"A"x', '"b']]);
+  });
+
+  it('takes whitespace before an opening quote where told to', () => {
+    const cases: [text: string, on: string[][], off: string[][]][] = [
+      ['a, "b"', [['a', 'b']], [['a', ' "b"']]],
+      ['a, "b,c"', [['a', 'b,c']], [['a', ' "b', 'c"']]],
+      ['a, "b\nc",d', [['a', 'b\nc', 'd']], [['a', ' "b'], ['c"', 'd']]], // prettier-ignore
+      ['a,\t\u3000 "b" ,c', [['a', 'b', 'c']], [['a', '\t\u3000 "b" ', 'c']]],
+      ['a\n "b"\n', [['a'], ['b']], [['a'], [' "b"']]],
+      // Only what comes before a quote is dropped.
+      ['a, b, ', [['a', ' b', ' ']], [['a', ' b', ' ']]],
+      ['a, 5" pipe', [['a', ' 5" pipe']], [['a', ' 5" pipe']]],
+    ];
+    for (const [text, on, off] of cases) {
+      const options = { spaceBeforeQuote: true };
+      expect(parse(text, options)).toEqual(on);
+      expect(parseSplit(text, options)).toEqual(on);
+      expect(parse(text)).toEqual(off);
+      expect(parse(text, { ...options, quote: false })).toEqual(
+        parse(text, { quote: false }),
+      );
+    }
+    // A delimiter that is a space ends a field, and is not dropped.
+    expect(
+      parse('a  "b c"', { spaceBeforeQuote: true, delimiter: ' ' }),
+    ).toEqual([['a', '', 'b c']]);
+  });
+
+  it('does not look through a field again at every quote', () => {
+    const text = `${' '.repeat(200_000)}x${'"'.repeat(200_000)}`;
+    const start = process.cpuUsage();
+    expect(parse(text, { spaceBeforeQuote: true })).toEqual([[text]]);
+    const { user, system } = process.cpuUsage(start);
+    expect((user + system) / 1000).toBeLessThan(5000);
   });
 
   it('takes the delimiter it is given', () => {
