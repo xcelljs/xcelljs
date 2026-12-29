@@ -25,8 +25,19 @@ const root = fileURLToPath(new URL('..', import.meta.url));
 const version = readVersion();
 const project = mkdtempSync(join(tmpdir(), 'xcelljs-smoke-'));
 
+/**
+ * On Windows `npm` is `npm.cmd`, which only a shell runs. A shell takes one
+ * line, so the arguments are quoted here: a path may hold a space.
+ */
+function start(command, args, options) {
+  if (process.platform !== 'win32' || command === process.execPath)
+    return spawnSync(command, args, options);
+  const line = [command, ...args.map((arg) => `"${arg}"`)].join(' ');
+  return spawnSync(line, { ...options, shell: true });
+}
+
 function run(command, args, cwd = project) {
-  const { status, stdout, stderr, error } = spawnSync(command, args, {
+  const { status, stdout, stderr, error } = start(command, args, {
     cwd,
     encoding: 'utf8',
   });

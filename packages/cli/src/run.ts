@@ -15,6 +15,9 @@ Usage:
   xcell inspect <file>...   Say what each file holds: tabs, ranges, formats, parts
   xcell convert <in> -o <out>  Write a workbook as CSV, or a CSV as a workbook
 
+validate and inspect take a pattern such as *.xlsx on Windows as well,
+where the shell does not put the files in its place.
+
 Options for validate:
   --json           Write the findings as one JSON document
   --rules          List what validate looks for, and the measurement behind each
@@ -102,7 +105,7 @@ async function validating(
   let json = false;
   let fix = false;
   let to: string | undefined;
-  const files: string[] = [];
+  const given: string[] = [];
   for (let at = 0; at < args.length; at++) {
     const arg = args[at]!;
     if (arg === '--json') json = true;
@@ -121,8 +124,9 @@ async function validating(
     } else if (arg.startsWith('-')) {
       out(`xcell validate: unknown option "${arg}"`);
       return 2;
-    } else files.push(arg);
+    } else given.push(arg);
   }
+  const files = await everyFile(given, disk);
   if (files.length === 0) {
     out('xcell validate: give it a file to read');
     return 2;
@@ -154,6 +158,14 @@ async function validating(
 
   if (looked.some((one) => one.unread !== undefined)) return 2;
   return looked.some((one) => one.findings.length > 0) ? 1 : 0;
+}
+
+/** The files to read, with each pattern replaced by what it matches. */
+async function everyFile(
+  given: readonly string[],
+  disk: Disk,
+): Promise<readonly string[]> {
+  return (await Promise.all(given.map((one) => disk.match(one)))).flat();
 }
 
 /** What `--fix` made of a file. */
@@ -372,14 +384,15 @@ async function inspecting(
   disk: Disk,
 ): Promise<number> {
   let json = false;
-  const files: string[] = [];
+  const given: string[] = [];
   for (const arg of args) {
     if (arg === '--json') json = true;
     else if (arg.startsWith('-')) {
       out(`xcell inspect: unknown option "${arg}"`);
       return 2;
-    } else files.push(arg);
+    } else given.push(arg);
   }
+  const files = await everyFile(given, disk);
   if (files.length === 0) {
     out('xcell inspect: give it a file to read');
     return 2;

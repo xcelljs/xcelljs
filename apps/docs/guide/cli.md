@@ -22,6 +22,9 @@ xcell validate --fix broken.xlsx -o fixed.xlsx
 Reports what would make Excel refuse or repair the file. `--fix` puts right what has one
 right answer and writes the file to `-o`. `--rules` lists what it looks for.
 
+`validate` and `inspect` take several files, or a pattern such as `*.xlsx`. The shells of
+Windows do not expand a pattern, so there `xcell` does, in the last part of the path.
+
 The exit code can stop a build. **With `--fix` it is about what is left, not what was
 found**: a file with problems gives 1 without it, and 0 once all of them are fixed.
 

@@ -26,6 +26,10 @@ const problems = [];
 // A region that is not there shows its whole file, and an include that is not
 // there shows nothing.
 const docs = join(root, 'apps/docs');
+/** Every path under it, with `/` on Windows too. */
+const inDocs = readdirSync(docs, { recursive: true }).map((path) =>
+  path.replaceAll(sep, '/'),
+);
 
 /** A page's text with its includes in place. */
 function whole(page) {
@@ -43,7 +47,7 @@ function whole(page) {
 
 /** The TypeScript examples of each page, as a reader sees them. */
 const examples = new Map();
-for (const page of readdirSync(docs, { recursive: true })) {
+for (const page of inDocs) {
   if (
     !page.endsWith('.md') ||
     /^(node_modules|(ko\/)?api|\.vitepress)\b/.test(page)
@@ -195,7 +199,7 @@ function fixed(page) {
       ),
   };
 }
-const written = readdirSync(docs, { recursive: true }).filter(
+const written = inDocs.filter(
   (page) =>
     page.endsWith('.md') &&
     !/^(?:node_modules|\.vitepress|(?:ko\/)?api)\b|status\.md$/.test(page),

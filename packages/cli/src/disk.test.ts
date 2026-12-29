@@ -15,11 +15,12 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { DISK } from './disk';
+import { DISK, matching, notReplaced } from './disk';
 
 /**
  * Windows has no permissions to keep, only "read-only", and lets an ordinary
- * user make no links.
+ * user make no links but junctions, whole paths to what should be a folder.
+ * Elsewhere a `'junction'` is a link like any other.
  */
 const windows = process.platform === 'win32';
 
@@ -67,6 +68,45 @@ describe('DISK.open', () => {
   });
 });
 
+describe('matching', () => {
+  it('puts the files in the place of a pattern, as Windows does not', async () => {
+    for (const name of [
+      'c (1).xlsx',
+      'b.xlsx',
+      'A.XLSX',
+      'd.csv',
+      '.hidden.xlsx',
+      '~$b.xlsx',
+    ])
+      await writeFile(join(where, name), '');
+    await mkdir(join(where, 'folder.xlsx'));
+    const found = async (pattern: string) =>
+      (await matching(join(where, pattern), true)).map((path) =>
+        path.slice(where.length + 1),
+      );
+    expect(await found('*.xlsx')).toEqual(['A.XLSX', 'b.xlsx', 'c (1).xlsx']);
+    expect(await found('?.xlsx')).toEqual(['A.XLSX', 'b.xlsx']);
+    expect(await found('c (*).xlsx')).toEqual(['c (1).xlsx']);
+    expect(await found('~*')).toEqual(['~$b.xlsx']);
+    // In the folder the command was run in, and named as it was.
+    expect(await matching('package.js*', true)).toEqual(['package.json']);
+  });
+
+  it('leaves as it is what matches nothing or is no pattern', async () => {
+    for (const path of ['*.ods', join('none', '*.xlsx'), 'a.xlsx'])
+      expect(await matching(join(where, path), true)).toEqual([
+        join(where, path),
+      ]);
+  });
+
+  it('leaves a pattern alone where the shell has seen to it', async () => {
+    await writeFile(join(where, 'a.xlsx'), '');
+    const pattern = join(where, '*.xlsx');
+    expect(await matching(pattern, false)).toEqual([pattern]);
+    expect(await DISK.match('a.xlsx')).toEqual(['a.xlsx']);
+  });
+});
+
 describe('DISK.create', () => {
   it('puts a file in place only when it is whole', async () => {
     const path = join(where, 'a');
@@ -103,9 +143,19 @@ describe('DISK.create', () => {
     const path = join(where, 'a');
     const target = await DISK.create(path);
     await mkdir(join(path, 'b'), { recursive: true });
-    await expect(target.commit()).rejects.toThrow();
+    // By the name that was asked for, not that of the file beside it.
+    await expect(target.commit()).rejects.toThrow(`cannot write ${path}: E`);
     await target.discard();
     expect(await readdir(where)).toEqual(['a']);
+  });
+
+  it('says that another program may have the file open', () => {
+    // What Windows gives for a file Excel holds; elsewhere nothing does.
+    for (const code of ['EPERM', 'EBUSY', 'EACCES'])
+      expect(notReplaced('a.csv', code)).toBe(
+        `cannot write a.csv: ${code}; another program may have it open`,
+      );
+    expect(notReplaced('a.csv', 'EISDIR')).toBe('cannot write a.csv: EISDIR');
   });
 
   it.skipIf(windows)(
@@ -169,11 +219,22 @@ describe('DISK.create', () => {
     },
   );
 
-  it.skipIf(windows)('refuses links that lead nowhere', async () => {
-    await symlink('b', join(where, 'a'));
-    await symlink('a', join(where, 'b'));
+  it('makes the file a junction points at when it is not there yet', async () => {
+    const link = join(where, 'link');
+    await symlink(join(where, 'new.csv'), link, 'junction');
+    const target = await DISK.create(link);
+    await target.write(text('new'));
+    await target.commit();
+    expect(await readFile(join(where, 'new.csv'), 'utf8')).toBe('new');
+    expect((await lstat(link)).isSymbolicLink()).toBe(true);
+    expect((await readdir(where)).sort()).toEqual(['link', 'new.csv']);
+  });
+
+  it('refuses links that lead nowhere', async () => {
+    await symlink(join(where, 'b'), join(where, 'a'), 'junction');
+    await symlink(join(where, 'a'), join(where, 'b'), 'junction');
     await expect(DISK.create(join(where, 'a'))).rejects.toThrow('ELOOP');
-    await symlink(join('none', 'x'), join(where, 'c'));
+    await symlink(join(where, 'none', 'x'), join(where, 'c'), 'junction');
     await expect(DISK.create(join(where, 'c'))).rejects.toThrow('ENOENT');
     expect((await readdir(where)).sort()).toEqual(['a', 'b', 'c']);
   });

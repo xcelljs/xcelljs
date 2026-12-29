@@ -123,6 +123,34 @@ describe('xcell validate', () => {
     expect(lines.at(-1)).toBe('xcell validate: 1 finding in 2 files.');
   });
 
+  it('reads every file a pattern stands for', async () => {
+    const good = pack({
+      '/xl/tables/table1.xml': `<table xmlns="${MAIN}" ref="A1:B2"/>`,
+    });
+    const over = (...args: string[]) =>
+      capture(args, { 'a.xlsx': good, 'b.xlsx': good }, (made) => ({
+        ...made,
+        match: (path) =>
+          Promise.resolve(path === '*.xlsx' ? ['a.xlsx', 'b.xlsx'] : [path]),
+      }));
+    expect((await over('validate', '*.xlsx')).lines).toEqual([
+      'xcell validate: nothing to report in 2 files.',
+    ]);
+    const { lines } = await over('inspect', '--json', '*.xlsx');
+    expect(
+      (JSON.parse(lines.join('\n')) as { files: { file: string }[] }).files.map(
+        ({ file }) => file,
+      ),
+    ).toEqual(['a.xlsx', 'b.xlsx']);
+    // Each needs a place of its own to go to.
+    expect(
+      await over('validate', '--fix', '*.xlsx', '-o', 'c.xlsx'),
+    ).toMatchObject({
+      code: 2,
+      lines: ['xcell validate: --fix takes one file at a time, not 2'],
+    });
+  });
+
   it('gives 2 and says why when a file cannot be read', async () => {
     const { code, lines } = await capture(['validate', 'gone.xlsx']);
     expect(code).toBe(2);

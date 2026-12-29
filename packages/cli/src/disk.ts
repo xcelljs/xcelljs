@@ -4,6 +4,7 @@ import {
   access,
   open,
   readFile,
+  readdir,
   readlink,
   realpath,
   rename,
@@ -37,6 +38,8 @@ export interface Disk {
   write(path: string, bytes: Uint8Array): Promise<void>;
   open(path: string): Promise<Source>;
   create(path: string): Promise<Target>;
+  /** The files a name given to the command stands for. */
+  match(path: string): Promise<readonly string[]>;
 }
 
 export const DISK: Disk = {
@@ -44,7 +47,42 @@ export const DISK: Disk = {
   write: (path, bytes) => writeFile(path, bytes),
   open: openSource,
   create: createTarget,
+  match: (path) => matching(path),
 };
+
+/**
+ * The files `path` stands for. The shells of Windows hand `*.xlsx` over as it
+ * is, where others put the names in its place, so there it is done here: `*`
+ * and `?` in the last part of the path, which no file there has in its name.
+ * What matches nothing stays as it was given, to be said to be missing.
+ *
+ * Left out, unless the pattern begins the same way, are hidden names and the
+ * `~$book.xlsx` Excel keeps beside a workbook while it is open.
+ */
+export async function matching(
+  path: string,
+  windows = process.platform === 'win32',
+): Promise<readonly string[]> {
+  const name = /[^\\/:]*$/.exec(path)![0];
+  if (!windows || !/[*?]/.test(name)) return [path];
+  const folder = path.slice(0, path.length - name.length);
+  const like = new RegExp(
+    `^${name
+      .replace(/[\\^$.|+()[\]{}]/g, '\\$&')
+      .replace(/\*+/g, '.*')
+      .replaceAll('?', '.')}$`,
+    'isu',
+  );
+  const entries = await readdir(folder || '.', { withFileTypes: true }).catch(
+    () => [],
+  );
+  const found = entries
+    .filter((entry) => !entry.isDirectory() && like.test(entry.name))
+    .map((entry) => entry.name)
+    .filter((one) => !/^(\.|~\$)/.test(one) || one[0] === name[0])
+    .sort();
+  return found.length > 0 ? found.map((one) => folder + one) : [path];
+}
 
 async function openSource(path: string): Promise<Source> {
   const handle = await open(path, 'r');
@@ -105,13 +143,24 @@ async function createTarget(path: string): Promise<Target> {
     commit: async () => {
       if (old !== undefined) await handle.chmod(old);
       await handle.close();
-      await rename(beside, place);
+      await rename(beside, place).catch((error: unknown) => {
+        throw new Error(notReplaced(path, (error as { code: string }).code));
+      });
     },
     discard: async () => {
       await handle.close(); // closing twice is allowed
       await rm(beside, { force: true });
     },
   };
+}
+
+/**
+ * Why a finished file could not be put at `path`, which was found writable
+ * before: on Windows, mostly because Excel or another program holds it open.
+ */
+export function notReplaced(path: string, code: string): string {
+  const held = ['EPERM', 'EBUSY', 'EACCES'].includes(code);
+  return `cannot write ${path}: ${code}${held ? '; another program may have it open' : ''}`;
 }
 
 /**
