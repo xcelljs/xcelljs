@@ -15,7 +15,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { DISK, matching } from './disk';
+import { DISK, matching, notReplaced } from './disk';
 
 /**
  * Windows has no permissions to keep, only "read-only", and lets an ordinary
@@ -142,9 +142,19 @@ describe('DISK.create', () => {
     const path = join(where, 'a');
     const target = await DISK.create(path);
     await mkdir(join(path, 'b'), { recursive: true });
-    await expect(target.commit()).rejects.toThrow();
+    // By the name that was asked for, not that of the file beside it.
+    await expect(target.commit()).rejects.toThrow(`cannot write ${path}: E`);
     await target.discard();
     expect(await readdir(where)).toEqual(['a']);
+  });
+
+  it('says that another program may have the file open', () => {
+    // What Windows gives for a file Excel holds; elsewhere nothing does.
+    for (const code of ['EPERM', 'EBUSY', 'EACCES'])
+      expect(notReplaced('a.csv', code)).toBe(
+        `cannot write a.csv: ${code}; another program may have it open`,
+      );
+    expect(notReplaced('a.csv', 'EISDIR')).toBe('cannot write a.csv: EISDIR');
   });
 
   it.skipIf(windows)(

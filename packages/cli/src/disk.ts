@@ -143,13 +143,24 @@ async function createTarget(path: string): Promise<Target> {
     commit: async () => {
       if (old !== undefined) await handle.chmod(old);
       await handle.close();
-      await rename(beside, place);
+      await rename(beside, place).catch((error: unknown) => {
+        throw new Error(notReplaced(path, (error as { code: string }).code));
+      });
     },
     discard: async () => {
       await handle.close(); // closing twice is allowed
       await rm(beside, { force: true });
     },
   };
+}
+
+/**
+ * Why a finished file could not be put at `path`, which was found writable
+ * before: on Windows, mostly because Excel or another program holds it open.
+ */
+export function notReplaced(path: string, code: string): string {
+  const held = ['EPERM', 'EBUSY', 'EACCES'].includes(code);
+  return `cannot write ${path}: ${code}${held ? '; another program may have it open' : ''}`;
 }
 
 /**
