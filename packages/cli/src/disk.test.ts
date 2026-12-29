@@ -19,7 +19,8 @@ import { DISK, matching, notReplaced } from './disk';
 
 /**
  * Windows has no permissions to keep, only "read-only", and lets an ordinary
- * user make no links.
+ * user make no links but junctions, whole paths to what should be a folder.
+ * Elsewhere a `'junction'` is a link like any other.
  */
 const windows = process.platform === 'win32';
 
@@ -218,11 +219,22 @@ describe('DISK.create', () => {
     },
   );
 
-  it.skipIf(windows)('refuses links that lead nowhere', async () => {
-    await symlink('b', join(where, 'a'));
-    await symlink('a', join(where, 'b'));
+  it('makes the file a junction points at when it is not there yet', async () => {
+    const link = join(where, 'link');
+    await symlink(join(where, 'new.csv'), link, 'junction');
+    const target = await DISK.create(link);
+    await target.write(text('new'));
+    await target.commit();
+    expect(await readFile(join(where, 'new.csv'), 'utf8')).toBe('new');
+    expect((await lstat(link)).isSymbolicLink()).toBe(true);
+    expect((await readdir(where)).sort()).toEqual(['link', 'new.csv']);
+  });
+
+  it('refuses links that lead nowhere', async () => {
+    await symlink(join(where, 'b'), join(where, 'a'), 'junction');
+    await symlink(join(where, 'a'), join(where, 'b'), 'junction');
     await expect(DISK.create(join(where, 'a'))).rejects.toThrow('ELOOP');
-    await symlink(join('none', 'x'), join(where, 'c'));
+    await symlink(join(where, 'none', 'x'), join(where, 'c'), 'junction');
     await expect(DISK.create(join(where, 'c'))).rejects.toThrow('ENOENT');
     expect((await readdir(where)).sort()).toEqual(['a', 'b', 'c']);
   });
