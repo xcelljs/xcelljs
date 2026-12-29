@@ -15,7 +15,8 @@ is on the [Releases page](https://github.com/xcelljs/xcelljs/releases).
   every `"` as a character of its field.
 - **Whitespace after a closing quote is dropped**, as in ExcelJS: `"A" ,b` is `A` and `b`.
   Up to 0.2.0 the first field was `A` with the space after it.
-- **`spaceBeforeQuote: true` is new.** With it `a, "b,c"` is `a` and `b,c`. Without it that
-  is three fields, as before.
+- **`@xcelljs/compat` drops whitespace before an opening quote too**, as ExcelJS does:
+  `a, "b,c"` is `a` and `b,c`, where it was three fields. The core reads it as
+  before, unless given the new `spaceBeforeQuote: true`.
 - `readCsvStream` gives every row before the one it refuses for its quotes, however the
   file was cut into chunks.

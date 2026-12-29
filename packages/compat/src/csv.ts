@@ -133,6 +133,8 @@ export function readOptions(
     ...(map && { map }),
     ...(dateFormats && { date: dateReader(dateFormats) }),
     parser: {
+      // `a, "b,c"` is two fields to ExcelJS (4.4.0, 2026-12-29).
+      spaceBeforeQuote: true,
       // A delimiter somebody names is the one they mean, whatever a
       // `sep=` line in the file says.
       ...(delimiter === undefined

@@ -133,6 +133,8 @@ describe('reading a csv', () => {
     ['n,e\nA,a@x\n"B,b@x\n"C",c@x', 'row 3, field 1'],
     ['"A","a@x"\n"B,"b@x"\n"C","c@x"', 'row 2, field 1'],
     ['"A"x,a@x', 'row 1, field 1'],
+    ['A, "a" x', 'row 1, field 2'],
+    ['A, "a', 'row 1, field 2'],
   ])(
     'refuses a quote not closed properly, adding no sheet: %j',
     async (csv, where) => {
@@ -149,6 +151,8 @@ describe('reading a csv', () => {
 
   it.each([
     ['"A" ,a@x', ['A', 'a@x']],
+    [' "A", "a,x"', ['A', 'a,x']],
+    ['A, "a\nx" , b', ['A', 'a\nx', ' b']],
     ['5" pipe,a@x', ['5" pipe', 'a@x']],
     ['5"x10",a@x', ['5"x10"', 'a@x']],
   ])('reads what ExcelJS reads: %j', async (csv, fields) => {
