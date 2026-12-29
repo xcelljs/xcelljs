@@ -58,6 +58,7 @@ export function disk(
       };
       return Promise.resolve(target);
     },
+    match: (path) => Promise.resolve([path]),
   };
 }
 
@@ -67,6 +68,7 @@ export const refusing: Disk = {
   write: () => Promise.reject('the disk said no'),
   open: () => Promise.reject('the disk said no'),
   create: () => Promise.reject('the disk said no'),
+  match: (path) => Promise.resolve([path]),
 };
 
 export async function capture(

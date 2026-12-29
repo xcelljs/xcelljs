@@ -15,7 +15,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { DISK } from './disk';
+import { DISK, matching } from './disk';
 
 /**
  * Windows has no permissions to keep, only "read-only", and lets an ordinary
@@ -64,6 +64,45 @@ describe('DISK.open', () => {
   it('refuses what is not a file', async () => {
     await expect(DISK.open(where)).rejects.toThrow('is not a file');
     await expect(DISK.open(join(where, 'none'))).rejects.toThrow('ENOENT');
+  });
+});
+
+describe('matching', () => {
+  it('puts the files in the place of a pattern, as Windows does not', async () => {
+    for (const name of [
+      'c (1).xlsx',
+      'b.xlsx',
+      'A.XLSX',
+      'd.csv',
+      '.hidden.xlsx',
+      '~$b.xlsx',
+    ])
+      await writeFile(join(where, name), '');
+    await mkdir(join(where, 'folder.xlsx'));
+    const found = async (pattern: string) =>
+      (await matching(join(where, pattern), true)).map((path) =>
+        path.slice(where.length + 1),
+      );
+    expect(await found('*.xlsx')).toEqual(['A.XLSX', 'b.xlsx', 'c (1).xlsx']);
+    expect(await found('?.xlsx')).toEqual(['A.XLSX', 'b.xlsx']);
+    expect(await found('c (*).xlsx')).toEqual(['c (1).xlsx']);
+    expect(await found('~*')).toEqual(['~$b.xlsx']);
+    // In the folder the command was run in, and named as it was.
+    expect(await matching('package.js*', true)).toEqual(['package.json']);
+  });
+
+  it('leaves as it is what matches nothing or is no pattern', async () => {
+    for (const path of ['*.ods', join('none', '*.xlsx'), 'a.xlsx'])
+      expect(await matching(join(where, path), true)).toEqual([
+        join(where, path),
+      ]);
+  });
+
+  it('leaves a pattern alone where the shell has seen to it', async () => {
+    await writeFile(join(where, 'a.xlsx'), '');
+    const pattern = join(where, '*.xlsx');
+    expect(await matching(pattern, false)).toEqual([pattern]);
+    expect(await DISK.match('a.xlsx')).toEqual(['a.xlsx']);
   });
 });
 
