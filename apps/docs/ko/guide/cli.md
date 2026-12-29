@@ -45,9 +45,11 @@ xcell inspect --json report.xlsx
 ```bash
 xcell convert book.xlsx -o book.csv --sheet Data --escape-formulas
 xcell convert data.csv -o data.xlsx --encoding cp949
+xcell convert spaced.csv -o spaced.xlsx --space-before-quote
 ```
 
 변환할 형식은 `-o`에 지정한 파일의 확장자로 결정됩니다. CSV로 변환하면 시트 하나의 값만 저장됩니다. 숫자
 서식과 스타일, 다른 시트는 포함되지 않으며, 수식은 파일에 저장되어 있던 계산 결과로 출력됩니다.
 따옴표가 제대로 닫히지 않은 CSV는 변환하지 않습니다. 따옴표가 열린 행 번호를 알려 주고, 파일을 만들지 않은 채
-종료 코드 2로 끝납니다.
+종료 코드 2로 끝납니다. `--space-before-quote`를 지정하면 `a, "b,c"`를 `a`와 `b,c` 두 필드로 읽습니다. 지정하지
+않으면 세 필드로 나뉩니다([자세히](csv.md#a-whole-file)).

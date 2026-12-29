@@ -27,6 +27,8 @@ export function extensionOf(path: string): string {
 
 /** Puts a `'` before each text field Excel would calculate. */
 const ESCAPE = '--escape-formulas';
+/** Drops the whitespace before a quote that opens a field. */
+const SPACE = '--space-before-quote';
 
 /** What `convert` was told to do, or the one thing wrong with it. */
 interface Conversion {
@@ -36,14 +38,18 @@ interface Conversion {
   readonly encoding?: string;
   readonly delimiter?: string;
   readonly escapeFormulas?: boolean;
+  readonly spaceBeforeQuote?: boolean;
 }
 
 /**
- * Reads the words after `convert`. Every option but one takes a value, and a
+ * Reads the words after `convert`. Every option but two takes a value, and a
  * missing one is a mistake worth a word rather than a silent default.
  */
 function conversion(args: readonly string[]): Conversion | string {
-  const taking = new Map<string, Exclude<keyof Conversion, 'escapeFormulas'>>([
+  const taking = new Map<
+    string,
+    Exclude<keyof Conversion, 'escapeFormulas' | 'spaceBeforeQuote'>
+  >([
     ['-o', 'to'],
     ['--out', 'to'],
     ['--sheet', 'sheet'],
@@ -53,6 +59,7 @@ function conversion(args: readonly string[]): Conversion | string {
   const given: Record<string, string> = {};
   const inputs: string[] = [];
   let escapeFormulas = false;
+  let spaceBeforeQuote = false;
   for (let at = 0; at < args.length; at++) {
     // `--sheet=name` as well as `--sheet name`: the one way to name a tab
     // that is called what an option is.
@@ -64,13 +71,14 @@ function conversion(args: readonly string[]): Conversion | string {
       // Another option's name is the next option, not this one's value:
       // taking it would quietly name a sheet `--encoding`. A value that
       // merely starts with `-` is allowed, because `--delimiter -` is a
-      // delimiter and a file may be called `-o.csv`. So is `ESCAPE`,
+      // delimiter and a file may be called `-o.csv`. So are `ESCAPE` and `SPACE`,
       // which a tab may be called.
       if (!value || (inline === undefined && taking.has(value)))
         return `${arg} needs a value`;
       given[takes] = value;
       if (inline === undefined) at += 1;
     } else if (args[at] === ESCAPE) escapeFormulas = true;
+    else if (args[at] === SPACE) spaceBeforeQuote = true;
     else if (arg.startsWith('-')) return `unknown option "${args[at]!}"`;
     else inputs.push(arg);
   }
@@ -78,7 +86,13 @@ function conversion(args: readonly string[]): Conversion | string {
   if (inputs.length > 1)
     return `it converts one file at a time, not ${String(inputs.length)}`;
   if (given['to'] === undefined) return 'say where to write it with -o';
-  return { ...given, escapeFormulas, from: inputs[0]!, to: given['to'] };
+  return {
+    ...given,
+    escapeFormulas,
+    spaceBeforeQuote,
+    from: inputs[0]!,
+    to: given['to'],
+  };
 }
 
 /**
@@ -151,6 +165,8 @@ function refusal(
     return `it cannot write ${JSON.stringify(asked.encoding)}; it writes utf-8, utf-16le and cp949`;
   if (asked.escapeFormulas && SEPARATED.has(from))
     return `${ESCAPE} is for writing a CSV; a workbook keeps text as text`;
+  if (asked.spaceBeforeQuote && SPREADSHEET.has(from))
+    return `${SPACE} is for reading a CSV; a workbook has no quotes to open`;
   if (asked.delimiter !== undefined && [...asked.delimiter].length !== 1)
     return `the delimiter is one character, not ${JSON.stringify(asked.delimiter)}`;
   return undefined;
@@ -360,6 +376,7 @@ async function toSpreadsheet(
   const rows = readCsvStream(pieces(source), {
     ...(asked.encoding === undefined ? {} : { encoding: asked.encoding }),
     ...separator(from, asked),
+    spaceBeforeQuote: asked.spaceBeforeQuote === true,
   });
   const writer = new WorkbookWriter();
   const sheet = writer.addSheet(asked.sheet ?? 'Sheet1');
