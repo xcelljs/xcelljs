@@ -13,7 +13,6 @@ Do not shorten that to `npx xcell`: unless `@xcelljs/cli` is installed, it fetch
 
 **[Documentation](https://xcelljs.github.io/xcelljs/guide/cli)** ([한국어](https://xcelljs.github.io/xcelljs/ko/guide/cli))
 
-> **This is an early release**, not yet proved in real use and never tried with Excel for Windows. See
-> [xcelljs](https://www.npmjs.com/package/@xcelljs/core).
+> **This is an early release**, not yet proved in real use. See [xcelljs](https://www.npmjs.com/package/@xcelljs/core).
 
 MIT
