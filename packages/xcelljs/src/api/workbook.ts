@@ -109,6 +109,9 @@ export class Workbook {
    * ({@link CsvReadOptions.values}); everything else is a string, formulas
    * included, so a CSV holding `=1+1` gives that text and not a formula.
    *
+   * A quote that is not closed properly is refused, naming the row it was
+   * opened in, because the rows after it would run together into one field.
+   *
    * The whole file is held here, and so is the workbook; {@link
    * readCsvStream} reads one a row at a time.
    */

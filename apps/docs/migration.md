@@ -192,6 +192,9 @@ a formula with a parenthesis, a bracket or a quote left open.
   `dateUTC: false` for the time of the machine.
 - **The bytes are what Excel reads**: a byte order mark, `\r\n`, `TRUE` and `FALSE`,
   and dates as `2026-11-27`.
+- **A quote that is not closed properly is an error**, as in ExcelJS. The message names
+  the row the quote was opened in. Up to 0.2.0 compat read such a file without an error,
+  with several rows in one field.
 - **Empty rows at the top stay.** ExcelJS loses the first of them.
 - A CSV of values that others supplied should be written by the core, which can stop
   them from running as formulas:

@@ -509,6 +509,18 @@ describe('xcell convert', () => {
     expect(wrote).toEqual({});
   });
 
+  it.each([
+    ['n,e\nA,a@x\n"B,b@x\nC,c@x', 'is never closed'],
+    ['n,e\nA,a@x\n"B,b@x\n"C",c@x', 'closes before "C"'],
+  ])('refuses a quote not closed properly: %j', async (text, why) => {
+    const got = await capture(toXlsx, { 'in.csv': utf8Encode(text) });
+    expect(got).toMatchObject({ code: 2, wrote: {}, pending: 0 });
+    expect(got.lines).toHaveLength(1);
+    expect(got.lines[0]).toContain(
+      `xcell convert: the quote that opens row 3, field 1 of the CSV ${why}`,
+    );
+  });
+
   it('leaves nothing when it fails after much was written', async () => {
     // Different on every line, so the workbook does not squeeze it small
     // enough to be held back until the end.

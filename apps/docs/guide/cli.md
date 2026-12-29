@@ -49,4 +49,5 @@ xcell convert data.csv -o data.xlsx --encoding cp949
 
 The name after `-o` says which way it goes. A CSV holds the values of one tab: number
 formats, styles and the other tabs are not carried over, and a formula goes out as the
-result saved in the file.
+result saved in the file. A CSV with a quote that is not closed properly is refused: the
+command says which row it was opened in, writes no file and exits with 2.

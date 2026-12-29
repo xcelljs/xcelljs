@@ -42,10 +42,12 @@ const FLUSH_BYTES = 1 << 16;
  * Breaking out of the loop stops the source. Three things follow from not
  * putting the file in a sheet first. Bytes the encoding has no meaning for
  * are refused when they are reached, and by then earlier rows may have been
- * given. A quote nothing closes takes the rest of the file into one field,
- * which is held whole. And nothing is held to what a sheet can take: text
- * past 32,767 characters, columns past XFD and rows past 1,048,576 are
- * given like any other, for {@link SheetWriter.addRow} to refuse.
+ * given. A quote that is not closed properly is refused after every row
+ * before it has been given, and one that nothing closes only at the end of
+ * the file, with all that follows it held until then. And nothing is held
+ * to what a sheet can take: text past 32,767 characters, columns past XFD
+ * and rows past 1,048,576 are given like any other, for
+ * {@link SheetWriter.addRow} to refuse.
  */
 export function readCsvStream(
   input: CsvStreamInput,
@@ -77,16 +79,29 @@ async function* rowsOf(
     // A file may come as one chunk, and all its rows at once would be what
     // this is here to avoid.
     for (let at = 0; at < chunk.length; at += PIECE) {
-      reader.write(
+      const piece =
         typeof chunk === 'string'
           ? chunk.slice(at, at + PIECE)
-          : chunk.subarray(at, at + PIECE),
-      );
-      yield* ready.splice(0);
+          : chunk.subarray(at, at + PIECE);
+      yield* found(() => reader.write(piece), ready);
     }
   }
-  reader.end();
-  yield* ready.splice(0);
+  yield* found(() => reader.end(), ready);
+}
+
+/**
+ * The rows `parse` finds. Those before one it refuses are given first, so
+ * that how the file was cut does not decide which rows are.
+ */
+function* found(
+  parse: () => void,
+  ready: (readonly CellValue[])[],
+): Generator<readonly CellValue[], void, undefined> {
+  try {
+    parse();
+  } finally {
+    yield* ready.splice(0);
+  }
 }
 
 async function* chunksOf(

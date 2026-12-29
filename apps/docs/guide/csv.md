@@ -17,6 +17,13 @@ ASCII. `bom: false` leaves it out.
 **Reading does not change the text of a field.** It becomes a number only when writing
 that number gives the same text back, so `007`, `12.50` and `=1+1` stay strings.
 
+**A quote that is not closed properly is an error**, because the rows after it would run
+together into one field. The message names the row and the field the quote was opened in.
+Rows are counted as they are read: a field of two lines is in one row, and a `sep=` line
+is none. Spaces after a closing quote are dropped, so `"A" ,b` is `A` and `b`. A `"`
+inside a field that did not start with one, as in `5" pipe`, is a character like any
+other, and with `quote: false` every `"` is.
+
 **Turn on `escapeFormulas` when the values came from other people.** Excel calculates
 a field that says `=1+1`. With this option it is written with a `'` before it.
 

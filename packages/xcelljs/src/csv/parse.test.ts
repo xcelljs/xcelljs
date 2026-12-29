@@ -1,5 +1,8 @@
+import type { CsvParserOptions } from './parse';
+
 import { describe, expect, it } from 'vitest';
 
+import { XcellError } from '../util/errors';
 import { CsvParser, checkDelimiter } from './parse';
 
 function parse(
@@ -47,11 +50,18 @@ describe('CsvParser', () => {
     ['a delimiter inside one', '"a,b",c\n', [['a,b', 'c']]],
     ['a row end inside one', '"a\nb"\n', [['a\nb']]],
     ['a CRLF inside one, kept as it was', '"a\r\nb"\n', [['a\r\nb']]],
-    // Excel 16.115 read `"unclosed,x\n` as one field (2026-11-25).
-    ['a quote left open', '"unclosed,x\n', [['unclosed,x\n']]],
-    ['text after a closing quote', '"a"x,b\n', [['ax', 'b']]],
     ['a quote that is not the first character', 'a"b\n', [['a"b']]],
+    ['an inch mark', '5" pipe,a@x', [['5" pipe', 'a@x']]],
+    ['two of them', '5"x10",a@x', [['5"x10"', 'a@x']]],
+    ['a quote after a space', ' "a",b', [[' "a"', 'b']]],
     ['an empty quoted field', '"",a\n', [['', 'a']]],
+    ['a quoted field the file ends on', 'a,"b"', [['a', 'b']]],
+    // ExcelJS 4.4.0 drops the whitespace too (2026-12-29).
+    ['a space after a closing quote', '"A" ,a@x', [['A', 'a@x']]],
+    ['one after an empty field', '"" ,b', [['', 'b']]],
+    ['other whitespace there', '"A"\t\u3000 ,b', [['A', 'b']]],
+    ['whitespace before a row end', '"A" \r\n"B" \n', [['A'], ['B']]],
+    ['whitespace before the end of the file', '"A" ', [['A']]],
   ];
   for (const [name, text, rows] of cases)
     it(`reads ${name}`, () => {
@@ -59,6 +69,69 @@ describe('CsvParser', () => {
       // A chunk may end anywhere, including inside a quote or a CRLF.
       expect(parseSplit(text)).toEqual(rows);
     });
+
+  const NEVER = 'is never closed';
+  const refused: [
+    text: string,
+    rows: string[][],
+    where: string,
+    why: string,
+    options?: CsvParserOptions,
+  ][] = [
+    ['n,e\nA,a@x\n"B,b@x\nC,c@x', [['n', 'e'], ['A', 'a@x']], 'row 3, field 1', NEVER], // prettier-ignore
+    ['n,e\nA,a@x\n"B,b@x\n"C",c@x', [['n', 'e'], ['A', 'a@x']], 'row 3, field 1', 'closes before "C"'], // prettier-ignore
+    ['"A","a@x"\n"B,"b@x"\n"C","c@x"', [['A', 'a@x']], 'row 2, field 1', 'closes before "b"'], // prettier-ignore
+    ['"A"x,a@x', [], 'row 1, field 1', 'closes before "x"'],
+    ['"A" x,b', [], 'row 1, field 1', 'closes before "x"'],
+    ['"A" "B",c', [], 'row 1, field 1', 'closes before "\\""'],
+    ['"" "B",c', [], 'row 1, field 1', 'closes before "\\""'],
+    ['"A"\u{1F600}', [], 'row 1, field 1', 'closes before "\u{1F600}"'],
+    ['"', [], 'row 1, field 1', NEVER],
+    ['"a""', [], 'row 1, field 1', NEVER],
+    ['a,"\n', [], 'row 1, field 2', NEVER],
+    // The row it was opened in, however far down it comes to light.
+    [`a\r\nb,"c${'\r\n'.repeat(50)}`, [['a']], 'row 2, field 2', NEVER],
+    // A field of two lines is in one row.
+    ['"a\nb"\n"c', [['a\nb']], 'row 2, field 1', NEVER],
+    // The delimiter is the one in force, and the line naming it is no row.
+    ['sep=;\n"A" ;b\n"A",b', [['A', 'b']], 'row 2, field 1', 'closes before ","'], // prettier-ignore
+    ['"A"\tb\n"A",b', [['A', 'b']], 'row 2, field 1', 'closes before ","', { delimiter: '\t' }], // prettier-ignore
+  ];
+  it.each(refused)(
+    'refuses a quote not closed properly, wherever a chunk is cut: %j',
+    (text, rows, where, why, options) => {
+      const read = (chunks: Iterable<string>) => {
+        const got: string[][] = [];
+        const parser = new CsvParser((row) => got.push(row), options);
+        try {
+          for (const chunk of chunks) parser.write(chunk);
+          parser.end();
+        } catch (error) {
+          return { got, error };
+        }
+        return { got, error: undefined };
+      };
+      const { got, error } = read([text]);
+      expect(got).toEqual(rows);
+      expect(error).toBeInstanceOf(XcellError);
+      expect((error as Error).message).toContain(
+        `the quote that opens ${where} of the CSV ${why}`,
+      );
+      // By code unit, so a surrogate pair is cut in two as well.
+      expect(read(text.split(''))).toEqual({ got, error });
+      for (let at = 0; at <= text.length; at++)
+        expect(read([text.slice(0, at), text.slice(at)])).toEqual({
+          got,
+          error,
+        });
+    },
+  );
+
+  it('takes any of them as they are where nothing is quoted', () => {
+    for (const [text, , , , options] of refused)
+      expect(() => parse(text, { ...options, quote: false })).not.toThrow();
+    expect(parse('"A"x,"b\n', { quote: false })).toEqual([['"A"x', '"b']]);
+  });
 
   it('takes the delimiter it is given', () => {
     expect(parse('a\tb\n', { delimiter: '\t' })).toEqual([['a', 'b']]);

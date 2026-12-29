@@ -233,6 +233,35 @@ describe('readCsvStream', () => {
         );
   });
 
+  it.each([
+    ['n,e\nA,1\n"B,b@x\nC,c@x', 'row 3, field 1 of the CSV is never closed'],
+    ['n,e\nA,1\n"B,b@x\n"C",c@x', 'row 3, field 1 of the CSV closes before'],
+  ])(
+    'gives the rows before a quote not closed, wherever the file is cut: %j',
+    async (file, said) => {
+      const reading = async (input: CsvStreamInput) => {
+        const rows: Rows = [];
+        const wait = (async () => {
+          for await (const row of readCsvStream(input)) rows.push(row);
+        })();
+        await expect(wait).rejects.toThrow(said);
+        return text(rows);
+      };
+      const before = [
+        ['n', 'e'],
+        ['A', 1],
+      ];
+      const bytes = utf8Encode(file);
+      expect(await reading(file)).toEqual(before);
+      expect(await reading(bytes)).toEqual(before);
+      expect(await reading(each(...file))).toEqual(before);
+      for (let at = 0; at <= bytes.length; at++)
+        expect(
+          await reading(each(bytes.slice(0, at), bytes.slice(at))),
+        ).toEqual(before);
+    },
+  );
+
   it('gives the stream back when it is done with it', async () => {
     const ended = new Blob(['a\n']).stream();
     await read(ended);

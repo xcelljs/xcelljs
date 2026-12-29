@@ -40,11 +40,21 @@ export function checkDelimiter(delimiter: string): string {
 }
 
 /**
- * A CSV reader, fed decoded text a chunk at a time. It follows RFC 4180 and is lenient where Excel is: a row ends at
- * `\r\n`, `\n` or a lone `\r`; a quote inside a quoted field is written
- * twice; a quoted field may hold row ends and delimiters; and a quote left
- * open at the end of the file closes there, which is what Excel 16.115 did
- * with `"unclosed,x\n` (2026-11-25).
+ * A CSV reader, fed decoded text a chunk at a time. It follows RFC 4180: a
+ * quoted field may hold row ends and delimiters, and a quote inside one is
+ * written twice. A row ends at `\r\n`, `\n` or a lone `\r`. A `"` in a field
+ * that did not start with one is a character like any other.
+ *
+ * A quote that is not closed properly is refused with an {@link XcellError},
+ * which names the row and the field it was opened in: one still open at the
+ * end of the file, and one with anything but whitespace between it and the
+ * delimiter or the row end. Read on, either runs rows together into one
+ * field; Excel 16.115 did read `"unclosed,x\n` as one (2026-11-25).
+ * Whitespace after a closing quote is not part of the field and is dropped:
+ * `"A" ,b` is `A` and `b`.
+ *
+ * Rows are counted from 1 as they are handed over, so a `sep=` line is not
+ * one, and a field with row ends in it does not add any.
  *
  * Rows are handed over as they finish, so the whole file never has to be in
  * memory, and a chunk may split anywhere — inside a field, inside a quote or
@@ -64,6 +74,10 @@ export class CsvParser {
   private quoted = false;
   /** Inside a quoted field, a `"` was read and may be the escape of another. */
   private afterQuote = false;
+  /** A quoted field has ended, and only whitespace may follow it. */
+  private closed = false;
+  /** How many rows have been handed over. */
+  private rows = 0;
   /** The last character was a `\r`, which an immediate `\n` completes. */
   private afterCarriageReturn = false;
   /**
@@ -126,7 +140,10 @@ export class CsvParser {
     for (const char of rest) this.read(char);
   }
 
-  /** Finishes the last row, if the file did not end with a row end. */
+  /**
+   * Finishes the last row, if the file did not end with a row end. Refuses
+   * a file that ends inside a quoted field.
+   */
   end(): void {
     const tail = this.highSurrogate;
     this.highSurrogate = '';
@@ -136,6 +153,10 @@ export class CsvParser {
       for (const char of held) this.read(char);
     } else if (tail !== '') this.read(tail);
     this.afterCarriageReturn = false;
+    if (this.quoted && !this.afterQuote)
+      throw new XcellError(
+        `the quote that opens ${this.where()} of the CSV is never closed`,
+      );
     if (this.started || this.field !== '') this.finishRow();
   }
 
@@ -157,15 +178,12 @@ export class CsvParser {
         return;
       }
       this.quoted = false;
-    }
-    if (this.quotes && char === '"' && this.field === '') {
-      this.quoted = true;
-      this.started = true;
-      return;
+      this.closed = true;
     }
     if (char === this.delimiter) {
       this.row.push(this.field);
       this.field = '';
+      this.closed = false;
       this.started = true;
       return;
     }
@@ -174,7 +192,24 @@ export class CsvParser {
       this.finishRow();
       return;
     }
+    // After the two above: a delimiter may be whitespace itself.
+    if (this.closed) {
+      if (/\s/u.test(char)) return;
+      throw new XcellError(
+        `the quote that opens ${this.where()} of the CSV closes before ${JSON.stringify(char)}, where only a delimiter or a row end may follow: a closing quote is missing, or a quote inside the field is not written twice`,
+      );
+    }
+    if (this.quotes && char === '"' && this.field === '') {
+      this.quoted = true;
+      this.started = true;
+      return;
+    }
     this.field += char;
+  }
+
+  /** The field being read. No row ends inside a quote, so it was opened here. */
+  private where(): string {
+    return `row ${this.rows + 1}, field ${this.row.length + 1}`;
   }
 
   private finishRow(): void {
@@ -183,7 +218,9 @@ export class CsvParser {
     this.field = '';
     this.quoted = false;
     this.afterQuote = false;
+    this.closed = false;
     this.started = false;
+    this.rows += 1;
     const row = this.row;
     this.row = [];
     this.onRow(row, blank);

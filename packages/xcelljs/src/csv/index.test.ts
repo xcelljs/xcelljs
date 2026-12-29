@@ -64,6 +64,15 @@ describe('reading CSV', () => {
     ]);
   });
 
+  it('reads the number in quotes with a space after them', () => {
+    expect(rowsOf('"1" ,"x" \n')).toEqual([
+      [
+        { kind: 'number', value: 1 },
+        { kind: 'string', value: 'x' },
+      ],
+    ]);
+  });
+
   it('keeps every field as text when asked', () => {
     expect(rowsOf('a,1\n,2\n', { values: 'text' })).toEqual([
       [
