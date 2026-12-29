@@ -90,6 +90,16 @@ describe('workbook.csv', () => {
     expect(worksheet.getRow(2).values).toEqual([undefined, 'Lin', 41]);
   });
 
+  it('adds no sheet for a file with a quote left open', async () => {
+    const filename = join(dir, 'open.csv');
+    await writeFile(filename, 'n,e\n"B,b@x\nC,c@x');
+    const workbook = new ExcelJS.Workbook();
+    await expect(workbook.csv.readFile(filename)).rejects.toThrow(
+      'the quote that opens row 2, field 1 of the CSV is never closed',
+    );
+    expect(workbook.worksheets).toHaveLength(0);
+  });
+
   it('writes no file for options it cannot take', async () => {
     const filename = join(dir, 'none.csv');
     await expect(

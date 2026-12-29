@@ -73,6 +73,31 @@ describe('xcell convert', () => {
     });
   });
 
+  it('drops the space before a quote, when asked', async () => {
+    const files = { 'in.csv': utf8Encode('a, "b,c"\nd, e') };
+    const read = async (...flags: string[]) => {
+      const { code, wrote } = await capture(
+        ['convert', 'in.csv', ...flags, '-o', 'out.xlsx'],
+        files,
+      );
+      expect(code).toBe(0);
+      const book = await Workbook.read(wrote['out.xlsx']!);
+      return book.sheets[0]!.toCsvText({ delimiter: '|', bom: false });
+    };
+    expect(await read('--space-before-quote')).toBe('a|b,c\r\nd| e\r\n');
+    expect(await read()).toBe('a|" ""b"|"c"""\r\nd| e|\r\n');
+    expect(
+      await capture([
+        ...['convert', 'a.xlsx', '-o', 'b.csv', '--space-before-quote'],
+      ]),
+    ).toMatchObject({
+      code: 2,
+      lines: [
+        'xcell convert: --space-before-quote is for reading a CSV; a workbook has no quotes to open',
+      ],
+    });
+  });
+
   it('refuses a field the quote makes longer than a cell', async () => {
     const files = {
       'in.xlsx': await workbook({ Only: [['=' + 'a'.repeat(32_766)]] }),
@@ -103,6 +128,7 @@ describe('xcell convert', () => {
       'in.xlsx': await workbook({
         a: [[1]],
         '--escape-formulas': [[17]],
+        '--space-before-quote': [[20]],
         '--encoding': [[18]],
         'x=y': [[19]],
       }),
@@ -110,6 +136,7 @@ describe('xcell convert', () => {
     for (const [args, value] of [
       [['--sheet', '--escape-formulas'], 17],
       [['--sheet=--escape-formulas'], 17],
+      [['--sheet', '--space-before-quote'], 20],
       [['--sheet=--encoding'], 18],
       [['--sheet=x=y'], 19],
     ] as const) {
@@ -507,6 +534,18 @@ describe('xcell convert', () => {
     expect([code, lines.length, pending]).toEqual([2, 1, 0]);
     expect(lines[0]).toContain(said);
     expect(wrote).toEqual({});
+  });
+
+  it.each([
+    ['n,e\nA,a@x\n"B,b@x\nC,c@x', 'is never closed'],
+    ['n,e\nA,a@x\n"B,b@x\n"C",c@x', 'closes before "C"'],
+  ])('refuses a quote not closed properly: %j', async (text, why) => {
+    const got = await capture(toXlsx, { 'in.csv': utf8Encode(text) });
+    expect(got).toMatchObject({ code: 2, wrote: {}, pending: 0 });
+    expect(got.lines).toHaveLength(1);
+    expect(got.lines[0]).toContain(
+      `xcell convert: the quote that opens row 3, field 1 of the CSV ${why}`,
+    );
   });
 
   it('leaves nothing when it fails after much was written', async () => {

@@ -30,6 +30,7 @@ Options for convert:
   --encoding <e>   utf-8, utf-16le or cp949; for the CSV side, either way
   --delimiter <c>  One character; a .tsv file is tab-separated unless told
   --escape-formulas  Put a ' before text Excel would calculate in the CSV
+  --space-before-quote  Read a, "b,c" as two fields, dropping the space
 
 A tab called what an option is goes as --sheet=<name>.
 

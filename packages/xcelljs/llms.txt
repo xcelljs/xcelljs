@@ -133,7 +133,7 @@ const id = wb.sheets[0]!.cell('A2').value; // the string '007'
 const csv = wb.sheets[0]!.toCsv({ escapeFormulas: true });
 ```
 
-`toCsv` gives UTF-8 bytes with a BOM, without which Excel may misread text that is not ASCII; `toCsvText` gives a string. There is no BOM with `bom: false`, or in CP949, which has none. Pass `escapeFormulas` when the values came from other people. `encoding: 'cp949'` reads and writes Korean Windows files. `readCsvStream` and `CsvWriter` work a row at a time.
+`toCsv` gives UTF-8 bytes with a BOM, without which Excel may misread text that is not ASCII; `toCsvText` gives a string. There is no BOM with `bom: false`, or in CP949, which has none. Pass `escapeFormulas` when the values came from other people. `encoding: 'cp949'` reads and writes Korean Windows files. Reading throws an `XcellError` for a quote that is not closed properly, naming the row it was opened in. Spaces after a closing quote are dropped. For a file with spaces after its commas pass `spaceBeforeQuote: true`, or `a, "b,c"` is read as three fields. With `quote: false` every `"` is a character of its field. `readCsvStream` and `CsvWriter` work a row at a time.
 
 ## Check a file
 

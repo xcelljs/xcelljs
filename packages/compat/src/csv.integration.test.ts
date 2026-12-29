@@ -128,6 +128,41 @@ describe('reading a csv', () => {
     expect((await wb.csv.read('a\n')).name).toBe('sheet1');
   });
 
+  it.each([
+    ['n,e\nA,a@x\n"B,b@x\nC,c@x', 'row 3, field 1'],
+    ['n,e\nA,a@x\n"B,b@x\n"C",c@x', 'row 3, field 1'],
+    ['"A","a@x"\n"B,"b@x"\n"C","c@x"', 'row 2, field 1'],
+    ['"A"x,a@x', 'row 1, field 1'],
+    ['A, "a" x', 'row 1, field 2'],
+    ['A, "a', 'row 1, field 2'],
+  ])(
+    'refuses a quote not closed properly, adding no sheet: %j',
+    async (csv, where) => {
+      // ExcelJS 4.4.0 refused each of them (2026-12-29).
+      const wb = new Workbook();
+      for (const options of [{}, { map: (value: unknown) => value }])
+        for (const input of [csv, Readable.from([...csv])])
+          await expect(wb.csv.read(input, options)).rejects.toThrow(
+            `the quote that opens ${where} of the CSV`,
+          );
+      expect(wb.worksheets).toHaveLength(0);
+    },
+  );
+
+  it.each([
+    ['"A" ,a@x', ['A', 'a@x']],
+    [' "A", "a,x"', ['A', 'a,x']],
+    ['A, "a\nx" , b', ['A', 'a\nx', ' b']],
+    ['5" pipe,a@x', ['5" pipe', 'a@x']],
+    ['5"x10",a@x', ['5"x10"', 'a@x']],
+  ])('reads what ExcelJS reads: %j', async (csv, fields) => {
+    // 4.4.0, 2026-12-29.
+    for (const options of [{}, { map: (value: unknown) => value }]) {
+      const ws = await new Workbook().csv.read(csv, options);
+      expect(ws.getRow(1).values).toEqual([undefined, ...fields]);
+    }
+  });
+
   it('reads tabs and UTF-16 for `map` as it does without one', async () => {
     const wide = new Uint8Array([0xff, 0xfe, 0x61, 0, 9, 0, 0x62, 0]);
     const plain = await new Workbook().csv.read(wide);

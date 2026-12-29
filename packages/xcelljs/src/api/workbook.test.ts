@@ -2971,6 +2971,15 @@ describe('CSV', () => {
     expect(ws.cell('A1').value).toEqual({ kind: 'string', value: '=1+1' });
   });
 
+  it('refuses a quote not closed properly', () => {
+    expect(() => Workbook.readCsv('n\n"B,b\nC,c')).toThrow(
+      'the quote that opens row 2, field 1 of the CSV is never closed',
+    );
+    expect(() => Workbook.readCsv('n\n"B,b\n"C",c')).toThrow(
+      'the quote that opens row 2, field 1 of the CSV closes before "C"',
+    );
+  });
+
   it('refuses a field Excel could not hold', () => {
     // Excel 16.115 cut a 40,000-character field down to 32,759 characters
     // and spilled the rest into the next row (2026-11-25); xcelljs says so

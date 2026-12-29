@@ -45,8 +45,12 @@ exits with 0 whatever is in a file it can read.
 ```bash
 xcell convert book.xlsx -o book.csv --sheet Data --escape-formulas
 xcell convert data.csv -o data.xlsx --encoding cp949
+xcell convert spaced.csv -o spaced.xlsx --space-before-quote
 ```
 
 The name after `-o` says which way it goes. A CSV holds the values of one tab: number
 formats, styles and the other tabs are not carried over, and a formula goes out as the
-result saved in the file.
+result saved in the file. A CSV with a quote that is not closed properly is refused: the
+command says which row it was opened in, writes no file and exits with 2. With
+`--space-before-quote`, `a, "b,c"` is read as two fields, `a` and `b,c`; without it, as
+three ([more](csv.md#a-whole-file)).
