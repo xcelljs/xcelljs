@@ -997,6 +997,17 @@ export class Worksheet {
   }
 
   /**
+   * Said of each cell a table was written over, once all of it is: the
+   * core writes some of them itself, and moves or empties others, so what
+   * the cell holds now decides whether it was written or emptied.
+   */
+  private cellSettled(row: number, column: number): void {
+    if (this.core.cell(row, column).value.kind === 'empty')
+      this.cellEmptied(row, column);
+    else this.cellWritten(row, column, false);
+  }
+
+  /**
    * @internal Said when a cell's own format is written. A format makes
    * the sheet store the cell even where it holds no value, so how far the
    * row's cells reach can move; what holds a value does not change, which
@@ -1004,9 +1015,12 @@ export class Worksheet {
    */
   cellStyled(row: number, column: number): void {
     this.known = this.core.edits;
-    const index = this.cells;
     // A cell given the format its row or column already shows is not stored.
-    if (index === undefined || !this.core.hasCell(row, column)) return;
+    if (!this.core.hasCell(row, column)) return;
+    if (this.layout !== undefined && this.layout.rows < row)
+      this.layout = { rows: row, columns: this.layout.columns };
+    const index = this.cells;
+    if (index === undefined) return;
     // Only ever further out: the sheet goes on storing a cell whose
     // format is taken off again, as ExcelJS goes on holding one whose
     // `font` is set to `null` (4.4.0 measured, 2026-12-06). Taking a
@@ -1716,7 +1730,7 @@ export class Worksheet {
    * which a file says and a splice must not leave behind.
    */
   clearRowStyle(row: number): void {
-    this.fresh(); // before this write counts as the only one there was
+    this.fresh(); // before what this writes counts as all there was
     this.core.row(row).clearStyle();
     this.layoutWritten(row, 0, true);
   }
@@ -3210,7 +3224,7 @@ export class Worksheet {
     // row is said on its own: a row of the table holding no value at all
     // is in no index, and `rowCount` counted it out (ExcelJS said 2 for a
     // header and one empty row where compat said 1, 4.4.0, 2026-11-27).
-    for (const [row, col] of footprint) this.cellWritten(row, col, false);
+    for (const [row, col] of footprint) this.cellSettled(row, col);
     this.touch(range.bottom);
     // A new table, even where one of that name was here before and went
     // through the core: nothing of the old one's is this one's. It is
@@ -3457,7 +3471,7 @@ export class Worksheet {
       if (moved || !movesTotals) this.restoreCells(before);
       throw error;
     }
-    for (const [row, col] of footprint) this.cellWritten(row, col, false);
+    for (const [row, col] of footprint) this.cellSettled(row, col);
     this.touch(range.bottom);
   }
 
@@ -3485,6 +3499,7 @@ export class Worksheet {
     headerRow: boolean | undefined,
     buttons: readonly TableButtonEdit[],
   ): void {
+    this.fresh(); // before what this writes counts as all there was
     const entry = this.tableEntry(name);
     // The rows and columns were read against a table; if that is not the
     // table of this name now, they belong nowhere. compat marks its own

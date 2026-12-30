@@ -18,6 +18,8 @@ function sheet(): Worksheet {
 
 /** Everything the sheet answers from what it keeps. */
 function answers(ws: Worksheet): unknown {
+  // `rowCount` goes by the rows handed out too, which would hide the rest.
+  ws['touched'] = 0;
   const rows: unknown[] = [];
   ws.eachRow((row, number) => {
     const cells: unknown[] = [];
@@ -67,7 +69,6 @@ describe('what a sheet keeps about its cells', () => {
     for (let seed = 1; seed <= 40; seed++) {
       const next = numbers(seed);
       const ws = sheet();
-      ws.getRow(8); // as far as the rows below go
       const done: string[] = [];
       for (let step = 0; step < 40; step++) {
         const row = next(8) + 1;
@@ -93,16 +94,24 @@ describe('what a sheet keeps about its cells', () => {
 
   it('is that after writes that reach many cells, with nothing read between', () => {
     const cellOf = (row: number, col: number) => 'ABCDEFGH'[col - 1]! + row;
+    /** How often each kind of write went through: one never done tells nothing. */
+    const through = new Map<string, number>();
+    /** One of these, or a refusal where there is none to write to. */
+    const one = <T>(of: Iterable<T>, next: (below: number) => number): T => {
+      const all = [...of];
+      if (all.length === 0) throw new Error('nothing to write to');
+      return all[next(all.length)]!;
+    };
     for (let seed = 1; seed <= 300; seed++) {
       const next = numbers(seed);
       const ws = sheet();
-      ws.getRow(8); // as far as the rows below go
       const done: string[] = [];
       for (let step = 0; step < 25; step++) {
         const row = next(6) + 1;
         const col = next(5) + 1;
         const at = cellOf(row, col);
         const box = `${at}:${cellOf(row + next(3), col + next(3))}`;
+        const tables = () => ws.getTables() as unknown as Table[];
         const writes: Record<string, () => void> = {
           value: () => (ws.getCell(at).value = step),
           null: () => (ws.getCell(at).value = null),
@@ -118,15 +127,24 @@ describe('what a sheet keeps about its cells', () => {
               shareType: 'shared',
               ref: box,
             }),
-          joins: () =>
-            (ws.getCell(at).value = { sharedFormula: cellOf(1, next(5) + 1) }),
+          joins: () => {
+            const from = one(
+              [...ws.core.cells()].filter(
+                ({ value }) => value.kind === 'formula' && value.formula !== '',
+              ),
+              next,
+            );
+            ws.getCell(from.row + next(3), from.col + next(3)).value = {
+              sharedFormula: from.address,
+            };
+          },
           fill: () => ws.fillFormula(box, 'H1', [1, 2]),
           array: () => ws.fillFormula(box, 'H1', [1, 2], 'array'),
           merge: () => ws.mergeCells(box),
-          unmerge: () => ws.unMergeCells(box),
+          unmerge: () => ws.unMergeCells(one(ws.core.merges, next)),
           table: () =>
             ws.addTable({
-              name: `T${step}`,
+              name: `Table_${step}`, // `T1` is a cell, and refused
               ref: at,
               headerRow: true,
               totalsRow: next(2) === 0,
@@ -137,11 +155,28 @@ describe('what a sheet keeps about its cells', () => {
               ],
             }),
           tableRow: () => {
-            const [table] = ws.getTables() as unknown as Table[];
-            if (next(2)) table?.addRow([step, null]);
-            else table?.removeRows(0, 1);
-            table?.commit();
+            const table = one(tables(), next);
+            if (next(2)) table.addRow([step, null]);
+            else table.removeRows(0, 1);
+            table.commit();
           },
+          tableColumn: () => {
+            const table = one(tables(), next);
+            if (next(2)) table.addColumn({ name: `c${step}` }, [step, null]);
+            else table.removeColumns(0, 1);
+            table.commit();
+          },
+          tableTotals: () => {
+            const table = one(tables(), next);
+            table.totalsRow = !table.totalsRow;
+            table.commit();
+          },
+          tableHeader: () => {
+            const table = one(tables(), next);
+            table.headerRow = !table.headerRow;
+            table.commit();
+          },
+          tableGone: () => ws.removeTable(one(tables(), next).name),
           splice: () => ws.spliceRows(row, next(2), ...(next(2) ? [[1]] : [])),
           spliceColumns: () => ws.spliceColumns(col, 1, [1, null, 3]),
           insert: () => ws.insertRow(row, [null, step]),
@@ -153,20 +188,24 @@ describe('what a sheet keeps about its cells', () => {
           coreRow: () => (ws.core.row(row).height = next(2) ? 20 : undefined),
           coreMerge: () => ws.core.merge(box),
         };
-        const names = Object.keys(writes);
+        // The writes to a table need one, so tables are made more often.
+        const names = [...Object.keys(writes), 'table', 'table', 'table'];
         const name = names[next(names.length)]!;
         try {
+          through.set(name, through.get(name) ?? 0);
           writes[name]!();
+          through.set(name, through.get(name)! + 1);
           done.push(`${name}@${box}`);
         } catch {
           done.push(`(${name}@${box})`); // refused, and nothing is written
         }
         if (next(3) > 0) continue;
-        ws.getRow(8); // a splice takes back how far rows were handed out
         const kept = answers(ws);
         expect(kept, `${seed}: ${done.join(' ')}`).toEqual(readAgain(ws));
       }
     }
+    for (const [name, times] of through)
+      expect(times, name).toBeGreaterThan(10);
   });
 
   it('counts every cell a shared formula is written over', () => {
@@ -204,6 +243,60 @@ describe('what a sheet keeps about its cells', () => {
       expect([ws.columnCount, ws.getRow(4).cellCount]).toEqual([4, 4]);
       expect(ws.actualRowCount).toBe(readRows(ws));
     }
+  });
+
+  it('counts the cells of a table that hold something, and no others', () => {
+    const ws = sheet();
+    const table = ws.addTable({
+      name: 'Sales',
+      ref: 'A1',
+      columns: [{ name: 'a' }, { name: 'b' }],
+      rows: [
+        [1, 2],
+        [null, null],
+        [5, 6],
+      ],
+    });
+    const held = () => {
+      const rows: number[] = [];
+      ws.eachRow((_row, number) => rows.push(number));
+      return [ws.actualRowCount, rows, ws.getRow(4).actualCellCount];
+    };
+    expect(held()).toEqual([3, [1, 2, 4], 2]);
+    table.removeRows(2, 1);
+    table.commit();
+    expect(ws.core.hasCell(4, 1)).toBe(false);
+    expect(held()).toEqual([2, [1, 2], 0]);
+  });
+
+  it('counts what went through the core before a table was written', () => {
+    const columns = [{ name: 'a' }];
+    for (const write of [
+      (ws: Worksheet) => {
+        ws.addTable({ name: 'More', ref: 'E1', columns, rows: [[1]] });
+      },
+      (ws: Worksheet) => {
+        const table = ws.getTable('Sales') as unknown as Table;
+        table.totalsRow = true;
+        table.commit();
+      },
+    ]) {
+      const ws = sheet();
+      ws.addTable({ name: 'Sales', ref: 'A1', columns, rows: [[1]] });
+      expect(ws.coveredColumns(7)).toEqual([]);
+      ws.core.merge('B7:C7');
+      write(ws);
+      expect(ws.coveredColumns(7)).toEqual([2, 3]);
+    }
+  });
+
+  it('reaches a row stored for nothing but a format', () => {
+    const ws = sheet();
+    ws.getCell('A1').value = 1;
+    expect(ws.rowCount).toBe(1);
+    ws.getCell('B5').font = { bold: true };
+    ws['touched'] = 0; // the row was handed out as well, which hides it
+    expect(ws.rowCount).toBe(5);
   });
 
   it('counts no cell for the format its column shows already', () => {
