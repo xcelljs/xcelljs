@@ -19,7 +19,7 @@ declare global {
 }
 
 /** This version of xcelljs. Before 1.0 the API may change in minor versions. */
-export const VERSION = '0.3.0';
+export const VERSION = '0.4.0';
 
 export {
   CELL_OPERATORS,
