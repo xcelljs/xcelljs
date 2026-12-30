@@ -3,7 +3,7 @@
 Changes that can break code written for an earlier version, from 0.3.0 on. Everything else
 is on the [Releases page](https://github.com/xcelljs/xcelljs/releases).
 
-## Unreleased
+## 0.4.0
 
 - **The same data validation on cells side by side is written as one rule** over the range,
   where it was one for each cell. What each cell checks is the same, but a file read back
