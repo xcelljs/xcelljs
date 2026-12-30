@@ -355,6 +355,8 @@ export class Worksheet {
   private readonly tableObjects = new Map<string, Table>();
   /** Where each shared formula group's own text is, by `si` index. */
   private anchors: Map<number, string> | undefined;
+  /** Whether a group may have been made since {@link anchors} was read. */
+  private anchorsStale = false;
   /** Where the filled cells are; reading it walks every cell of the sheet. */
   private cells: CellIndex | undefined;
   /** What `core.edits` said when what is kept here was last in step. */
@@ -684,15 +686,19 @@ export class Worksheet {
    * formula as `{sharedFormula: <that address>}`, so compat has to find it.
    *
    * The map is built from the sheet's cells the first time one is asked
-   * for, and thrown away when a cell is written, because building it walks
-   * every cell of the sheet.
+   * for, which walks every cell of the sheet. The core refuses a write over
+   * the cell holding a group's text, so what the map says stays true as
+   * cells are written, and it is built again only for a group it lacks.
    */
   sharedAnchor(index: number): string | undefined {
     const told = this.sharedFrom?.(index);
     if (told !== undefined) return told;
     this.fresh();
-    if (this.anchors === undefined) {
+    const held = this.anchors?.get(index);
+    if (held !== undefined) return held;
+    if (this.anchors === undefined || this.anchorsStale) {
       this.anchors = new Map();
+      this.anchorsStale = false;
       for (const cell of this.core.cells()) {
         const value = cell.value;
         if (value.kind === 'formula' && value.shared?.ref !== undefined)
@@ -899,7 +905,8 @@ export class Worksheet {
    * throws the index out.
    */
   cellWritten(row: number, column: number, cleared: boolean): void {
-    this.anchors = undefined;
+    if (cleared) this.anchors = undefined;
+    else this.anchorsStale = true;
     this.known = this.core.edits;
     // A cell makes the sheet store its row, so the rows reach at least
     // this far; a cell taken away can pull the reach back, so that reads
@@ -935,7 +942,7 @@ export class Worksheet {
    * index has to be true of the sheet up to this write.
    */
   cellEmptied(row: number, column: number): void {
-    this.anchors = undefined;
+    this.anchorsStale = true;
     this.known = this.core.edits;
     if (this.layout?.rows === row && !this.core.hasRow(row))
       this.layout = undefined;
@@ -1637,7 +1644,19 @@ export class Worksheet {
     for (const col of this.core.rowCells(row)) reached.add(at(row, col));
     for (const group of this.shareRows.get(row) ?? [])
       for (const key of group.cells) reached.add(key);
-    for (const cell of this.cellsAt(reached)) cell.style = input;
+    this.styleCells(reached, input);
+  }
+
+  /**
+   * Puts a format on these cells, and says so of each: a write that goes
+   * unsaid reads as one made past compat, and the next read walks the
+   * whole sheet again.
+   */
+  private styleCells(keys: ReadonlySet<string>, input: StyleInput): void {
+    for (const cell of this.cellsAt(keys)) {
+      cell.style = input;
+      this.cellStyled(cell.row, cell.col);
+    }
   }
 
   /** @internal The same for a column and the cells it already holds. */
@@ -1649,7 +1668,7 @@ export class Worksheet {
       if (this.core.hasCell(row, column)) reached.add(at(row, column));
     for (const group of this.shareColumns.get(column) ?? [])
       for (const key of group.cells) reached.add(key);
-    for (const cell of this.cellsAt(reached)) cell.style = input;
+    this.styleCells(reached, input);
   }
 
   /**

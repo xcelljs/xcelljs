@@ -5,9 +5,10 @@
  */
 import type { Worksheet } from './worksheet';
 
+import { PassThrough } from 'node:stream';
 import { describe, expect, it } from 'vitest';
 
-import { Workbook } from './index';
+import ExcelJS, { Workbook } from './index';
 import { cpuMillis } from './testing/cpu';
 
 function sheet(): Worksheet {
@@ -127,5 +128,88 @@ describe('the cost of a null', () => {
       ws.getRow(row).values = ['x', null, 2];
     expect(ws.actualRowCount).toBe(10_000);
     expect(cpuMillis() - start).toBeLessThan(3000);
+  });
+});
+
+describe('the cost of a format put on a row', () => {
+  it('is that of its cells when rows are added', () => {
+    const ws = sheet();
+    const start = cpuMillis();
+    for (let row = 1; row <= 10_000; row++) {
+      const added = ws.addRow([row, null, 'a']);
+      added.font = { bold: true };
+      added.alignment = { horizontal: 'center' };
+    }
+    expect([ws.rowCount, ws.columnCount]).toEqual([10_000, 3]);
+    expect(ws.getCell('C10000').font).toEqual({ bold: true });
+    // CPU milliseconds (`cpuMillis`), as for a null.
+    expect(cpuMillis() - start).toBeLessThan(3000);
+  });
+});
+
+describe('where a shared formula is written', () => {
+  it('is known without a walk of the sheet for every cell sharing it', () => {
+    const ws = sheet();
+    ws.getCell('B1').value = { formula: 'A1*2' };
+    const start = cpuMillis();
+    for (let row = 2; row <= 5000; row++) {
+      ws.getCell(row, 2).value = { sharedFormula: 'B1' };
+      expect(ws.getCell(row, 2).value).toEqual({ sharedFormula: 'B1' });
+    }
+    // CPU milliseconds (`cpuMillis`), as for a null.
+    expect(cpuMillis() - start).toBeLessThan(3000);
+  });
+
+  it('is forgotten once a streaming writer has written its row out', () => {
+    const stream = new PassThrough();
+    stream.resume();
+    const ws = new ExcelJS.stream.xlsx.WorkbookWriter({ stream }).addWorksheet(
+      'S',
+    );
+    ws.getCell('A1').value = { formula: 'C1' };
+    ws.getCell('A2').value = { sharedFormula: 'A1' };
+    expect(ws.getCell('A2').formulaType).toBe(ExcelJS.FormulaType.Shared);
+    ws.getRow(1).commit();
+    // The cell holding the text is not in the sheet any more.
+    expect(ws.getCell('A2').formulaType).toBe(ExcelJS.FormulaType.None);
+  });
+
+  it('is what a walk of the sheet says, whatever was written', () => {
+    const cells = ['A1', 'A2', 'A3', 'A4', 'B1', 'B2', 'B3', 'B4'];
+    /** What each cell says it holds. */
+    const read = (ws: Worksheet) =>
+      cells.map((cell) => [ws.getCell(cell).value, ws.getCell(cell).formula]);
+    for (let seed = 1; seed <= 60; seed++) {
+      const next = numbers(seed);
+      const ws = sheet();
+      const done: string[] = [];
+      for (let step = 0; step < 30; step++) {
+        const cell = cells[next(cells.length)]!;
+        const other = cells[next(cells.length)]!;
+        const what = next(6);
+        done.push(`${what}@${cell},${other}`);
+        const value = [
+          { formula: `C${step + 1}` },
+          { sharedFormula: other },
+          { sharedFormula: other },
+          { sharedFormula: other },
+          step,
+          null,
+        ][what]!;
+        try {
+          ws.getCell(cell).value = value;
+        } catch {
+          // A cell that holds no formula cannot be shared from; the write
+          // is refused and the sheet stays as it was.
+        }
+        // Several writes between two reads, so that a formula can move to
+        // another cell of its group and the first cell join it again.
+        if (next(3) > 0) continue;
+        const kept = read(ws);
+        (ws as unknown as { forget(): void }).forget();
+        expect(kept, `${seed}: ${done.join(' ')}`).toEqual(read(ws));
+        read(ws); // so that the next write has a map to go stale
+      }
+    }
   });
 });
