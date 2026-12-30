@@ -262,6 +262,14 @@ export interface ColumnSnapshot {
   readonly keys: [string, number][];
 }
 
+/** How far the cells of a sheet reach to the right. */
+interface Extent {
+  /** Over every row. */
+  readonly maxColumn: number;
+  /** Over the rows that hold a value. */
+  readonly widest: number;
+}
+
 /** Where the cells holding a value are, by row. */
 interface CellIndex {
   readonly rows: Map<number, Set<number>>;
@@ -273,10 +281,8 @@ interface CellIndex {
    * formats has a `cellCount` and no values (4.4.0 measured, 2026-12-06).
    */
   readonly reach: Map<number, number>;
-  maxRow: number;
-  maxColumn: number;
-  /** The furthest {@link reach} of a row that holds a value. */
-  widest: number;
+  /** The furthest of {@link reach}, worked out when asked for. */
+  extent: Extent | undefined;
   /** The rows in order with their columns, worked out when asked for. */
   order: [number, Set<number>][] | undefined;
 }
@@ -715,10 +721,7 @@ export class Worksheet {
     if (this.cells === undefined) {
       const rows = new Map<number, Set<number>>();
       const reach = new Map<number, number>();
-      let maxRow = 0;
-      let maxColumn = 0;
       for (const cell of this.core.cells()) {
-        maxColumn = Math.max(maxColumn, cell.col);
         reach.set(cell.row, Math.max(reach.get(cell.row) ?? 0, cell.col));
         if (cell.value.kind === 'empty') continue;
         let row = rows.get(cell.row);
@@ -727,7 +730,6 @@ export class Worksheet {
           rows.set(cell.row, row);
         }
         row.add(cell.col);
-        maxRow = Math.max(maxRow, cell.row);
       }
       // A cell a merge covers is not empty to ExcelJS — it reads as the
       // merge, with the top-left cell's value — so the rows and columns a
@@ -745,25 +747,41 @@ export class Worksheet {
           for (let c = merged.left; c <= merged.right; c++) row.add(c);
           reach.set(r, Math.max(reach.get(r) ?? 0, merged.right));
         }
-        maxRow = Math.max(maxRow, merged.bottom);
-        maxColumn = Math.max(maxColumn, merged.right);
       }
+      this.cells = { rows, reach, extent: undefined, order: undefined };
+    }
+    return this.cells;
+  }
+
+  /** How far the sheet's cells reach to the right. */
+  private get extent(): Extent {
+    const index = this.cellIndex;
+    if (index.extent === undefined) {
+      let maxColumn = 0;
       // ExcelJS walks the rows holding a value and takes the widest, so a
       // row of nothing but formats is not in this, however far it reaches
       // (4.4.0 measured, 2026-12-06).
       let widest = 0;
-      for (const [row, far] of reach)
-        if (rows.has(row)) widest = Math.max(widest, far);
-      this.cells = {
-        rows,
-        reach,
-        maxRow,
-        maxColumn,
-        widest,
-        order: undefined,
-      };
+      for (const [row, far] of index.reach) {
+        maxColumn = Math.max(maxColumn, far);
+        if (index.rows.has(row)) widest = Math.max(widest, far);
+      }
+      index.extent = { maxColumn, widest };
     }
-    return this.cells;
+    return index.extent;
+  }
+
+  /** Says that the cells of a row now reach this column, or further. */
+  private reached(index: CellIndex, row: number, column: number): void {
+    const reach = Math.max(index.reach.get(row) ?? 0, column);
+    index.reach.set(row, reach);
+    if (index.extent !== undefined)
+      index.extent = {
+        maxColumn: Math.max(index.extent.maxColumn, reach),
+        widest: index.rows.has(row)
+          ? Math.max(index.extent.widest, reach)
+          : index.extent.widest,
+      };
   }
 
   /** The rows holding a value, in order, each with its column numbers. */
@@ -905,11 +923,46 @@ export class Worksheet {
       index.order = undefined;
     }
     columns.add(column);
-    const reach = Math.max(index.reach.get(row) ?? 0, column);
-    index.reach.set(row, reach);
-    index.maxRow = Math.max(index.maxRow, row);
-    index.maxColumn = Math.max(index.maxColumn, column);
-    index.widest = Math.max(index.widest, reach);
+    this.reached(index, row, column);
+  }
+
+  /**
+   * @internal Said when `null` is written into a cell. {@link cellWritten}
+   * throws the index out for a cell that is cleared, and the next read
+   * walks the whole sheet to build it again; a row handed to `addRow` may
+   * hold a `null` or two, and every row after it would pay for that walk.
+   * So the one cell is looked at again and nothing else is touched. The
+   * index has to be true of the sheet up to this write.
+   */
+  cellEmptied(row: number, column: number): void {
+    this.anchors = undefined;
+    this.known = this.core.edits;
+    if (this.layout?.rows === row && !this.core.hasRow(row))
+      this.layout = undefined;
+    const index = this.cells;
+    if (index === undefined) return;
+    // A cell of a merge counts for as long as the merge is there.
+    if (this.core.cell(row, column).merge !== undefined) return;
+    const columns = index.rows.get(row);
+    if (columns?.delete(column) && columns.size === 0) {
+      index.rows.delete(row);
+      index.order = undefined;
+      index.extent = undefined;
+    }
+    if (this.core.hasCell(row, column)) {
+      // Empty, and still stored for the format it has.
+      this.reached(index, row, column);
+      return;
+    }
+    if (index.reach.get(row) !== column) return;
+    // The end of the row went. What is left may be a cell the sheet
+    // stores or one a merge covers, and `columns` has the second kind.
+    let far = 0;
+    for (const col of this.core.rowCells(row)) far = Math.max(far, col);
+    for (const col of index.rows.get(row) ?? []) far = Math.max(far, col);
+    if (far === 0) index.reach.delete(row);
+    else index.reach.set(row, far);
+    index.extent = undefined;
   }
 
   /**
@@ -926,10 +979,7 @@ export class Worksheet {
     // format is taken off again, as ExcelJS goes on holding one whose
     // `font` is set to `null` (4.4.0 measured, 2026-12-06). Taking a
     // cell away is a write of the row, which says so as a cleared one.
-    const reach = Math.max(index.reach.get(row) ?? 0, column);
-    index.reach.set(row, reach);
-    index.maxColumn = Math.max(index.maxColumn, column);
-    if (index.rows.has(row)) index.widest = Math.max(index.widest, reach);
+    this.reached(index, row, column);
   }
 
   /**
@@ -2711,7 +2761,7 @@ export class Worksheet {
 
   /** How many rows hold a value. */
   get actualRowCount(): number {
-    return this.filled.length;
+    return this.cellIndex.rows.size;
   }
 
   get lastRow(): Row | undefined {
@@ -2838,7 +2888,7 @@ export class Worksheet {
    */
   get columns(): Column[] {
     const last = Math.max(
-      this.cellIndex.maxColumn,
+      this.extent.maxColumn,
       this.layoutReach.columns,
       ...this.definitions.keys(),
       0,
@@ -2971,7 +3021,7 @@ export class Worksheet {
    * 2026-12-06).
    */
   get columnCount(): number {
-    return this.cellIndex.widest;
+    return this.extent.widest;
   }
 
   /** How many columns hold a value. */

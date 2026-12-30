@@ -331,11 +331,9 @@ export class Cell {
     }
     // After the value, so a refused one leaves no format behind.
     this.own(owned);
-    this.sheet.cellWritten(
-      this.core.row,
-      this.core.col,
-      value === null || value === undefined,
-    );
+    const { row, col } = this.core;
+    if (value === null || value === undefined) this.sheet.cellEmptied(row, col);
+    else this.sheet.cellWritten(row, col, false);
   }
 
   /**

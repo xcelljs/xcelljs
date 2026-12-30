@@ -99,6 +99,7 @@ import {
 import { type NoteContext, type NoteSources, SheetNotes } from './notes';
 import { overlaps, rangesOf } from './ranges';
 import { RelationshipIds } from './relationship-ids';
+import { RowMap } from './row-map';
 import { Scope } from './scope';
 import { WORKSHEET_ORDER, insertionPoint, sectionEdit } from './sections';
 import { parseStringItem } from './shared-strings';
@@ -392,7 +393,7 @@ export interface SharedAnchor {
 }
 
 export class WorksheetPart {
-  readonly rows = new Map<number, RowRecord>();
+  readonly rows = new RowMap<RowRecord>();
   /** How many times the sheet has changed; `modified` reads it. */
   private changes = 0;
   /** Array formula ranges, keyed by anchor `row:col`. */

@@ -76,7 +76,7 @@ describe.each(manifest.files)('$file', ({ file }) => {
       for await (const row of sheet.rows()) {
         seen.set(row.number, (row as unknown as { record: unknown }).record);
       }
-      expect(seen).toEqual(expected);
+      expect(seen).toEqual(new Map(expected));
     }
   });
 });
