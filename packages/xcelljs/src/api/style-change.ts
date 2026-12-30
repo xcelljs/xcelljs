@@ -1,10 +1,16 @@
-import type { StylesPart } from '../codec/styles';
+import type { StyleChange, StyleChanges, StylesPart } from '../codec/styles';
 import type { StyleInput } from './input';
 
 import { applyStyle } from './input';
 
 /** How many changes a workbook, or one object given to it, remembers before starting over. */
 export const MAX_REMEMBERED = 4096;
+
+/**
+ * How many of the changes looked up last a new object is compared with: more
+ * than the parts a format has, as a loop often sets them one after another.
+ */
+const RECENT = 8;
 
 /** Deeper than any style goes, so that an object holding itself ends. */
 const MAX_DEPTH = 6;
@@ -96,6 +102,34 @@ function saysStill(value: unknown, copy: unknown): boolean {
   );
 }
 
+/** The change `input` says, when it is one of those looked up last. */
+function recentChange(
+  changes: StyleChanges,
+  input: StyleInput,
+): StyleChange | undefined {
+  for (const change of changes.recent)
+    if (saysStill(input, change.copy)) return change;
+  return undefined;
+}
+
+/** Keeps what became of a format, starting over where too much is kept. */
+function remember(
+  changes: StyleChanges,
+  change: StyleChange,
+  base: number,
+  index: number,
+): void {
+  if (changes.held >= MAX_REMEMBERED) {
+    changes.texts.clear();
+    changes.held = 0;
+  }
+  // Counted by itself too: an object still in use keeps its change when the
+  // others go.
+  if (change.formats.size >= MAX_REMEMBERED) change.formats.clear();
+  change.formats.set(base, index);
+  changes.held++;
+}
+
 /**
  * The cell format that `base` becomes when `input` is applied to it, added
  * to the workbook when it is new.
@@ -104,38 +138,46 @@ function saysStill(value: unknown, copy: unknown): boolean {
  * a border and a format to look for ones like them, and most cells of a
  * sheet are given one of a few styles. So the answers are remembered, by
  * what the input says. The object it is only tells where to look first: it
- * may have changed since, and is compared with what it said then.
+ * may have changed since, and is compared with what it said then. An object
+ * not seen before is compared with the changes used last, as a loop over
+ * cells often makes a new one for each, all saying the same few things.
  */
 export function changeStyle(
   styles: StylesPart,
   base: number,
   input: StyleInput,
 ): number {
+  const work = (given: StyleInput): number =>
+    styles.intern(applyStyle(styles.resolve(base), given), base);
+  if (typeof input !== 'object') return work(input);
+
   const { changes } = styles;
   const seen = changes.inputs.get(input);
-  const same = seen !== undefined && saysStill(input, seen.copy);
-  const before = same ? seen.formats.get(base) : undefined;
-  if (before !== undefined) return before;
-
-  const change = (given: StyleInput): number =>
-    styles.intern(applyStyle(styles.resolve(base), given), base);
-  if (typeof input !== 'object' || changeKey(input) === undefined)
-    return change(input);
-  // From a copy, which is what is remembered: a getter may say something
-  // else the second time.
-  const copy = copyOf(input);
-  const said = changeKey(copy);
-  if (said === undefined) return change(copy);
-  const key = `${base}${said}`;
-  let index = changes.texts.get(key);
-  if (index === undefined) {
-    index = change(copy);
-    if (changes.texts.size >= MAX_REMEMBERED) changes.texts.clear();
-    changes.texts.set(key, index);
+  let change =
+    seen !== undefined && saysStill(input, seen.copy)
+      ? seen
+      : recentChange(changes, input);
+  if (change === undefined) {
+    const said = changeKey(input);
+    if (said === undefined) return work(input);
+    change = changes.texts.get(said);
+    if (change === undefined) {
+      // From a copy, which is what is remembered: a getter may say something
+      // else the second time.
+      const copy = copyOf(input);
+      const text = changeKey(copy);
+      if (text === undefined) return work(copy);
+      change = { copy, formats: new Map() };
+      // Worked out before anything is kept, as it may be refused.
+      remember(changes, change, base, work(copy));
+      changes.texts.set(text, change);
+    }
+    changes.inputs.set(input, change);
+    changes.recent = [change, ...changes.recent.slice(0, RECENT - 1)];
   }
-  if (same) {
-    if (seen.formats.size >= MAX_REMEMBERED) seen.formats.clear();
-    seen.formats.set(base, index);
-  } else changes.inputs.set(input, { copy, formats: new Map([[base, index]]) });
+  const known = change.formats.get(base);
+  if (known !== undefined) return known;
+  const index = work(change.copy as StyleInput);
+  remember(changes, change, base, index);
   return index;
 }

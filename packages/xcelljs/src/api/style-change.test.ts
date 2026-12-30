@@ -57,6 +57,29 @@ describe('changeKey', () => {
 });
 
 describe('changeStyle', () => {
+  it('knows a new object for one it has seen without spelling it out', () => {
+    const { styles, set, worked } = part();
+    const parts = [
+      { font: { bold: true } },
+      { numberFormat: '0.0' },
+      { alignment: { horizontal: 'center' } },
+    ];
+    const first = parts.map((input) => set(input));
+    const { texts } = styles.changes;
+    const lookUp = vi.spyOn(texts, 'get');
+    // One after another, as a loop over cells sets them.
+    for (let i = 0; i < 3; i++)
+      expect(parts.map((input) => set(structuredClone(input)))).toEqual(first);
+    expect(lookUp).not.toHaveBeenCalled();
+    // Past the ones looked up last, it is found by what it says.
+    for (let i = 0; i < 20; i++) set({ numberFormat: `0"${i}"` });
+    const before = worked();
+    lookUp.mockClear();
+    expect(set({ font: { bold: true } })).toEqual(first[0]);
+    expect(lookUp).toHaveBeenCalledTimes(1);
+    expect(worked()).toBe(before);
+  });
+
   it('works a change out once, for one object and for ones like it', () => {
     const { set, worked } = part();
     const bold = { font: { bold: true } };
@@ -175,20 +198,26 @@ describe('changeStyle', () => {
   });
 
   it('goes by what a getter said when it was asked', () => {
-    const { set } = part();
-    let bold = false;
-    const input = {
-      font: {
-        get bold() {
-          return (bold = !bold);
+    const answers = new Set<unknown>();
+    // How often it is read is not to matter, so it turns at several paces.
+    for (const pace of [1, 2, 3, 4, 5, 7]) {
+      const { set } = part();
+      let looks = 0;
+      const input = {
+        font: {
+          get bold() {
+            return Math.floor(looks++ / pace) % 2 === 0;
+          },
         },
-      },
-    };
-    const answers = [1, 2, 3, 4, 5].map(() => set(input).font.bold);
-    expect(answers).toContain(true);
-    // What was kept under "bold" is bold, whichever reading it came from.
-    expect(set({ font: { bold: true } }).font.bold).toBe(true);
-    expect(set({ font: { bold: false } }).font.bold).toBe(false);
+      };
+      for (let i = 0; i < 12; i++) {
+        answers.add(set(input).font.bold);
+        // What was kept under "bold" is bold, whichever reading it came from.
+        expect(set({ font: { bold: true } }).font.bold).toBe(true);
+        expect(set({ font: { bold: false } }).font.bold).toBe(false);
+      }
+    }
+    expect(answers).toEqual(new Set([true, false]));
   });
 
   it('works out every time what it cannot vouch for', () => {
