@@ -4,6 +4,7 @@ import { parseRange } from '../model/address';
 import {
   anchorFree,
   cornerOf,
+  joinRanges,
   placedBy,
   rangesOf,
   readableSqref,
@@ -16,6 +17,19 @@ import {
 } from './ranges';
 
 const r = (text: string) => parseRange(text)!;
+
+describe('joinRanges', () => {
+  it('joins what lies one below the other, then side by side', () => {
+    const join = (...texts: string[]) => joinRanges(texts.map(r));
+    expect(join()).toEqual([]);
+    expect(join('A3', 'A1', 'A2')).toEqual([r('A1:A3')]);
+    expect(join('B1', 'A2', 'A1', 'B2')).toEqual([r('A1:B2')]);
+    expect(join('A1:C1', 'A2:C5')).toEqual([r('A1:C5')]);
+    // A gap, or an edge that does not line up, keeps them apart.
+    expect(join('A1', 'A3', 'C1')).toEqual([r('A1'), r('C1'), r('A3')]);
+    expect(join('A1:B1', 'A2')).toEqual([r('A1:B1'), r('A2')]);
+  });
+});
 
 describe('subtract', () => {
   it('cuts a hole into up to four pieces', () => {

@@ -3479,13 +3479,13 @@ export class WorksheetPart {
         'dataValidations',
         (start) => {
           if (table.size === 0) return '';
-          const count = String(table.size);
+          const scope = Scope.of(this.ns).enter(start?.attributes ?? []);
+          const { xml, count } = table.body(scope);
           const name = start?.name ?? this.ns.qualify('dataValidations');
           const open = start
-            ? setAttribute(start.open, 'count', count)
+            ? setAttribute(start.open, 'count', String(count))
             : `<${name} count="${count}">`;
-          const scope = Scope.of(this.ns).enter(start?.attributes ?? []);
-          return `${open}${table.body(scope)}</${name}>`;
+          return `${open}${xml}</${name}>`;
         },
       );
       if (edit) edits.push([rank('dataValidations'), edit]);

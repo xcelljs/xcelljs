@@ -26,6 +26,7 @@ import {
   hasExtras,
   holdsMarkup,
   intersect,
+  joinRanges,
   offsetRange,
   placedBy,
   rangesOf,
@@ -317,6 +318,18 @@ export class Validations {
    * parts of them xcelljs only passes through.
    */
   replace(ranges: readonly CellRange[], rule: ValidationRule): void {
+    // What there is to put back is every rule of the sheet, so it is only
+    // taken down where something can be refused halfway: a sheet given its
+    // rules cell by cell comes here once for each.
+    if (!ranges.some((range) => this.index.overlapping(range))) {
+      this.add(ranges, rule);
+      return;
+    }
+    if (ranges.length === 1 && this.validations < MAX_VALIDATIONS) {
+      this.remove(ranges[0]!);
+      this.add(ranges, rule); // the cells are free, and there is room
+      return;
+    }
     const held = this.snapshot();
     try {
       for (const range of ranges) this.remove(range);
@@ -384,19 +397,33 @@ export class Validations {
    */
   remove(range: CellRange): boolean {
     // Find every rule involved before changing anything.
-    const affected: { item: Item; rest: CellRange[] }[] = [];
+    const hits = new Map<Item, Set<Entry>>();
     for (
       let hit = this.index.overlapping(range);
       hit;
       hit = this.index.overlapping(range)
     ) {
-      const { item } = hit;
-      for (const entry of item.entries) this.index.remove(entry);
-      affected.push({
-        item,
-        rest: item.ranges.flatMap((r) => subtract(r, range)),
-      });
+      this.index.remove(hit);
+      const held = hits.get(hit.item);
+      if (held) held.add(hit);
+      else hits.set(hit.item, new Set([hit]));
     }
+    // Only the ranges that were hit leave the index and come back cut: a
+    // rule with a cell taken out of it many times over has many.
+    const affected = [...hits].map(([item, cut]) => {
+      const entries = [...item.entries];
+      const rest = [...item.ranges]; // in step with the entries
+      const pieces: Entry[] = [];
+      for (const entry of cut) {
+        const at = entries.indexOf(entry);
+        const left = subtract(entry.range, range);
+        const put = left.map((r) => ({ range: r, item }));
+        entries.splice(at, 1, ...put);
+        rest.splice(at, 1, ...left);
+        pieces.push(...put);
+      }
+      return { item, entries, pieces, rest };
+    });
     try {
       const emptied = affected.filter(({ rest }) => rest.length === 0).length;
       if (
@@ -417,17 +444,19 @@ export class Validations {
             `cannot remove data validation from ${formatRange(range)}: the rule over ${item.ranges.map(formatRange).join(' ')} has formulas relative to its top-left cell, which would move; remove the whole rule and add it again`,
           );
     } catch (error) {
-      for (const { item } of affected) this.indexRanges(item);
+      for (const cut of hits.values())
+        for (const entry of cut) this.index.add(entry);
       throw error;
     }
-    for (const { item, rest } of affected) {
+    for (const { item, entries, pieces, rest } of affected) {
       if (rest.length === 0) {
         this.items.delete(item);
         this.validations--;
       } else {
         item.ranges = rest;
+        item.entries = entries;
         item.sqref = undefined;
-        this.indexRanges(item);
+        for (const entry of pieces) this.index.add(entry);
       }
     }
     if (affected.length === 0) return false;
@@ -740,10 +769,18 @@ export class Validations {
     );
   }
 
-  /** The children of `<dataValidations>`: original markup, then new rules. */
-  body(scope: Scope): string {
+  /**
+   * The children of `<dataValidations>` — original markup, then new rules —
+   * and how many of them are rules.
+   */
+  body(scope: Scope): { xml: string; count: number } {
+    const joined = this.joined();
     let xml = '';
+    let count = 0;
     for (const item of this.items) {
+      const ranges = joined.has(item) ? joined.get(item) : item.ranges;
+      if (ranges === undefined) continue; // written with another
+      if (item.isValidation) count++;
       if (item.xml !== undefined) {
         // An element whose ranges changed keeps everything but its sqref.
         xml +=
@@ -751,10 +788,45 @@ export class Validations {
             ? withSqref(item.xml, item.ranges)
             : item.xml;
       } else {
-        xml += ruleMarkup(scope, item.rule!, item.ranges);
+        xml += ruleMarkup(scope, item.rule!, ranges);
       }
     }
-    return xml;
+    return { xml, count };
+  }
+
+  /**
+   * New rules that say the same of cells side by side, which one element
+   * can say: the ranges to write for the rule in the top-left corner of
+   * each block, and `undefined` for the others in it. A sheet given its
+   * rules cell by cell holds one for each cell, and Excel reads no more
+   * than {@link MAX_VALIDATIONS}.
+   *
+   * Only where nothing changes for any cell. A relative reference counts
+   * from the corner of a rule's ranges, so a rule holding one stays as it
+   * is, and so does an element read from the file.
+   */
+  private joined(): Map<Item, readonly CellRange[] | undefined> {
+    const alike = new Map<string, Item[]>();
+    for (const item of this.items) {
+      if (item.xml !== undefined || item.ranges.length !== 1) continue;
+      const key = JSON.stringify(item.rule);
+      const held = alike.get(key);
+      if (held) held.push(item);
+      else alike.set(key, [item]);
+    }
+    const joined = new Map<Item, readonly CellRange[] | undefined>();
+    for (const items of alike.values()) {
+      if (items.length === 1 || !sameAnywhere(items[0]!.rule!)) continue;
+      const corners = new Map<string, Item>();
+      for (const item of items) {
+        const [range] = item.ranges;
+        corners.set(`${range!.top}:${range!.left}`, item);
+        joined.set(item, undefined);
+      }
+      for (const block of joinRanges(items.map((item) => item.ranges[0]!)))
+        joined.set(corners.get(`${block.top}:${block.left}`)!, [block]);
+    }
+    return joined;
   }
 
   private insert(item: Item): void {
@@ -793,6 +865,14 @@ function rewrite(
     (copy ? withoutUid(tag, origin.revisionIds) : tag) + formulas.slice(end),
     ranges,
   );
+}
+
+/** Whether a rule's formulas read the same cells wherever the rule is. */
+function sameAnywhere(rule: ValidationRule): boolean {
+  return FORMULAS.every((name) => {
+    const formula = rule[name];
+    return formula === undefined || wrapFormula(formula, 1, 1) === formula;
+  });
 }
 
 /** `{ [name]: value }` when the value is defined, else nothing. */

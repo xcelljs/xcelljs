@@ -215,6 +215,59 @@ export function subtract(range: CellRange, hole: CellRange): CellRange[] {
 }
 
 /**
+ * The same cells in fewer rectangles: those one below the other are joined,
+ * then those side by side. No two of `ranges` may overlap.
+ */
+export function joinRanges(ranges: readonly CellRange[]): CellRange[] {
+  const tall = joinAlong(
+    ranges,
+    (range) => `${range.left}:${range.right}`,
+    (a, b) => a.top - b.top,
+    (above, below) =>
+      above.bottom + 1 === below.top
+        ? { ...above, bottom: below.bottom }
+        : undefined,
+  );
+  return joinAlong(
+    tall,
+    (range) => `${range.top}:${range.bottom}`,
+    (a, b) => a.left - b.left,
+    (before, after) =>
+      before.right + 1 === after.left
+        ? { ...before, right: after.right }
+        : undefined,
+  );
+}
+
+/** One direction of {@link joinRanges}: `line` tells which can meet at all. */
+function joinAlong(
+  ranges: readonly CellRange[],
+  line: (range: CellRange) => string,
+  order: (a: CellRange, b: CellRange) => number,
+  join: (a: CellRange, b: CellRange) => CellRange | undefined,
+): CellRange[] {
+  const lines = new Map<string, CellRange[]>();
+  for (const range of ranges) {
+    const key = line(range);
+    const held = lines.get(key);
+    if (held) held.push(range);
+    else lines.set(key, [range]);
+  }
+  const out: CellRange[] = [];
+  for (const held of lines.values()) {
+    held.sort(order);
+    let last = held[0]!;
+    for (const next of held.slice(1)) {
+      const both = join(last, next);
+      if (!both) out.push(last);
+      last = both ?? next;
+    }
+    out.push(last);
+  }
+  return out;
+}
+
+/**
  * What a rule element may hold: for each modelled element, the children it
  * may have (`undefined`: whatever is below is judged elsewhere).
  */

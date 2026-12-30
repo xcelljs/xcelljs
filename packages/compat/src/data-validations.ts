@@ -153,13 +153,7 @@ export class DataValidations {
       );
       // The cells of this rule that fall inside this entry: the entry
       // holds them already, so they are not written again.
-      const stays: string[] = [];
-      if (want !== undefined)
-        for (const cell of want.cells) {
-          const at = cellAt(cell);
-          if (held.some((piece) => inside(piece, at.row, at.col)))
-            stays.push(cell);
-        }
+      const stays = want === undefined ? [] : cellsIn(held, want.cells);
       if (stays.length === 0) {
         // The whole rule goes. Its ranges leave in an order that keeps
         // the cell its formulas count from where it is, while there is
@@ -242,6 +236,13 @@ export class DataValidations {
    * together, not one at a time.
    */
   private read(range: CellRange): CompatDataValidation | undefined {
+    // Most cells asked about have no rule yet, or are one cell: neither
+    // needs the rules gone through, which a sheet given its rules one by
+    // one would do once for each.
+    const corner = this.sheet.core.cell(range.top, range.left).dataValidation;
+    if (corner === undefined) return undefined;
+    if (area(range) === 1)
+      return fromCoreValidation(corner, this.sheet.dateSystem);
     for (const entry of this.sheet.core.dataValidations) {
       const { ranges, ...rule } = entry;
       if (covers(ranges, range))
@@ -284,6 +285,24 @@ function area(range: Block): number {
 function cellAt(cell: string): { row: number; col: number } {
   const at = cell.indexOf(':');
   return { row: Number(cell.slice(0, at)), col: Number(cell.slice(at + 1)) };
+}
+
+/** Which of `cells` lie in the ranges, going over the fewer of the two. */
+function cellsIn(
+  held: readonly CellRange[],
+  cells: ReadonlySet<string>,
+): string[] {
+  if (held.reduce((sum, piece) => sum + area(piece), 0) > cells.size)
+    return [...cells].filter((cell) => {
+      const { row, col } = cellAt(cell);
+      return held.some((piece) => inside(piece, row, col));
+    });
+  const found: string[] = [];
+  for (const piece of held)
+    for (let row = piece.top; row <= piece.bottom; row++)
+      for (let col = piece.left; col <= piece.right; col++)
+        if (cells.has(`${row}:${col}`)) found.push(`${row}:${col}`);
+  return found;
 }
 
 /** Those cells as the columns of each row, for {@link blocksOf}. */
