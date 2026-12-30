@@ -331,11 +331,9 @@ export class Cell {
     }
     // After the value, so a refused one leaves no format behind.
     this.own(owned);
-    this.sheet.cellWritten(
-      this.core.row,
-      this.core.col,
-      value === null || value === undefined,
-    );
+    const { row, col } = this.core;
+    if (value === null || value === undefined) this.sheet.cellEmptied(row, col);
+    else this.sheet.cellWritten(row, col, false);
   }
 
   /**
@@ -382,7 +380,9 @@ export class Cell {
       throw error;
     }
     this.own(owned);
-    this.sheet.cellWritten(this.core.row, this.core.col, false);
+    // Every cell the group was written over, not only this one: what the
+    // sheet keeps of where its cells are would go on without the others.
+    for (const [row, col] of reach) this.sheet.cellWritten(row, col, false);
   }
 
   /**
@@ -577,9 +577,8 @@ export class Cell {
 
   /** Every cell that shows this one's format object, or just this one. */
   private block(): CoreCell[] {
-    const reached = new Set<string>();
-    this.sheet.sharedWith(this.core.row, this.core.col, reached);
-    return [...this.sheet.cellsAt(reached)];
+    const shared = this.sheet.sharedWith(this.core.row, this.core.col);
+    return shared === undefined ? [this.core] : [...this.sheet.cellsAt(shared)];
   }
 
   /**

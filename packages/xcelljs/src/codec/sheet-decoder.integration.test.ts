@@ -47,7 +47,7 @@ describe.each(manifest.files)('$file', ({ file }) => {
       const text = await pkg.readText(sheet.partName);
       const whole = decode(text, context, text.length);
       // Rows equal what the in-memory reader built.
-      expect(new Map(whole.rows)).toEqual(sheet.worksheet!.rows);
+      expect(new Map(whole.rows)).toEqual(new Map(sheet.worksheet!.rows));
       const sizes = text.length > 50_000 ? [7, 4093] : [1, 2, 3, 5, 64];
       for (const size of sizes) {
         const chunked = decode(text, context, size);

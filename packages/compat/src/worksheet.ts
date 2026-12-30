@@ -262,6 +262,14 @@ export interface ColumnSnapshot {
   readonly keys: [string, number][];
 }
 
+/** How far the cells of a sheet reach to the right. */
+interface Extent {
+  /** Over every row. */
+  readonly maxColumn: number;
+  /** Over the rows that hold a value. */
+  readonly widest: number;
+}
+
 /** Where the cells holding a value are, by row. */
 interface CellIndex {
   readonly rows: Map<number, Set<number>>;
@@ -273,10 +281,13 @@ interface CellIndex {
    * formats has a `cellCount` and no values (4.4.0 measured, 2026-12-06).
    */
   readonly reach: Map<number, number>;
-  maxRow: number;
-  maxColumn: number;
-  /** The furthest {@link reach} of a row that holds a value. */
-  widest: number;
+  /**
+   * The rows whose {@link reach} is to be worked out again when asked for,
+   * as the cell at their end went. While there are any, `extent` is unset.
+   */
+  readonly shrunk: Set<number>;
+  /** The furthest of {@link reach}, worked out when asked for. */
+  extent: Extent | undefined;
   /** The rows in order with their columns, worked out when asked for. */
   order: [number, Set<number>][] | undefined;
 }
@@ -349,6 +360,8 @@ export class Worksheet {
   private readonly tableObjects = new Map<string, Table>();
   /** Where each shared formula group's own text is, by `si` index. */
   private anchors: Map<number, string> | undefined;
+  /** Whether a group may have been made since {@link anchors} was read. */
+  private anchorsStale = false;
   /** Where the filled cells are; reading it walks every cell of the sheet. */
   private cells: CellIndex | undefined;
   /** What `core.edits` said when what is kept here was last in step. */
@@ -678,15 +691,19 @@ export class Worksheet {
    * formula as `{sharedFormula: <that address>}`, so compat has to find it.
    *
    * The map is built from the sheet's cells the first time one is asked
-   * for, and thrown away when a cell is written, because building it walks
-   * every cell of the sheet.
+   * for, which walks every cell of the sheet. The core refuses a write over
+   * the cell holding a group's text, so what the map says stays true as
+   * cells are written, and it is built again only for a group it lacks.
    */
   sharedAnchor(index: number): string | undefined {
     const told = this.sharedFrom?.(index);
     if (told !== undefined) return told;
     this.fresh();
-    if (this.anchors === undefined) {
+    const held = this.anchors?.get(index);
+    if (held !== undefined) return held;
+    if (this.anchors === undefined || this.anchorsStale) {
       this.anchors = new Map();
+      this.anchorsStale = false;
       for (const cell of this.core.cells()) {
         const value = cell.value;
         if (value.kind === 'formula' && value.shared?.ref !== undefined)
@@ -715,10 +732,7 @@ export class Worksheet {
     if (this.cells === undefined) {
       const rows = new Map<number, Set<number>>();
       const reach = new Map<number, number>();
-      let maxRow = 0;
-      let maxColumn = 0;
       for (const cell of this.core.cells()) {
-        maxColumn = Math.max(maxColumn, cell.col);
         reach.set(cell.row, Math.max(reach.get(cell.row) ?? 0, cell.col));
         if (cell.value.kind === 'empty') continue;
         let row = rows.get(cell.row);
@@ -727,7 +741,6 @@ export class Worksheet {
           rows.set(cell.row, row);
         }
         row.add(cell.col);
-        maxRow = Math.max(maxRow, cell.row);
       }
       // A cell a merge covers is not empty to ExcelJS — it reads as the
       // merge, with the top-left cell's value — so the rows and columns a
@@ -745,25 +758,63 @@ export class Worksheet {
           for (let c = merged.left; c <= merged.right; c++) row.add(c);
           reach.set(r, Math.max(reach.get(r) ?? 0, merged.right));
         }
-        maxRow = Math.max(maxRow, merged.bottom);
-        maxColumn = Math.max(maxColumn, merged.right);
       }
-      // ExcelJS walks the rows holding a value and takes the widest, so a
-      // row of nothing but formats is not in this, however far it reaches
-      // (4.4.0 measured, 2026-12-06).
-      let widest = 0;
-      for (const [row, far] of reach)
-        if (rows.has(row)) widest = Math.max(widest, far);
       this.cells = {
         rows,
         reach,
-        maxRow,
-        maxColumn,
-        widest,
+        shrunk: new Set(),
+        extent: undefined,
         order: undefined,
       };
     }
     return this.cells;
+  }
+
+  /** How far the sheet's cells reach to the right. */
+  private get extent(): Extent {
+    const index = this.cellIndex;
+    if (index.extent === undefined) {
+      for (const row of index.shrunk) this.measure(index, row);
+      let maxColumn = 0;
+      // ExcelJS walks the rows holding a value and takes the widest, so a
+      // row of nothing but formats is not in this, however far it reaches
+      // (4.4.0 measured, 2026-12-06).
+      let widest = 0;
+      for (const [row, far] of index.reach) {
+        maxColumn = Math.max(maxColumn, far);
+        if (index.rows.has(row)) widest = Math.max(widest, far);
+      }
+      index.extent = { maxColumn, widest };
+    }
+    return index.extent;
+  }
+
+  /**
+   * Works out again how far a row's cells reach. What is left in it may be
+   * a cell the sheet stores or one a merge covers, and the columns kept
+   * for the row have the second kind.
+   */
+  private measure(index: CellIndex, row: number): void {
+    let far = 0;
+    for (const col of this.core.rowCells(row)) far = Math.max(far, col);
+    for (const col of index.rows.get(row) ?? []) far = Math.max(far, col);
+    if (far === 0) index.reach.delete(row);
+    else index.reach.set(row, far);
+    index.shrunk.delete(row);
+  }
+
+  /** Says that the cells of a row now reach this column, or further. */
+  private reached(index: CellIndex, row: number, column: number): void {
+    if (index.shrunk.has(row)) return; // measured when it is asked for
+    const reach = Math.max(index.reach.get(row) ?? 0, column);
+    index.reach.set(row, reach);
+    if (index.extent !== undefined)
+      index.extent = {
+        maxColumn: Math.max(index.extent.maxColumn, reach),
+        widest: index.rows.has(row)
+          ? Math.max(index.extent.widest, reach)
+          : index.extent.widest,
+      };
   }
 
   /** The rows holding a value, in order, each with its column numbers. */
@@ -869,6 +920,7 @@ export class Worksheet {
           value === undefined ? undefined : toCoreValue(value),
         ),
       );
+      for (const [row, col] of reach) this.cellWritten(row, col, false);
     } catch (error) {
       this.restoreCells(before);
       throw error;
@@ -881,7 +933,8 @@ export class Worksheet {
    * throws the index out.
    */
   cellWritten(row: number, column: number, cleared: boolean): void {
-    this.anchors = undefined;
+    if (cleared) this.anchors = undefined;
+    else this.anchorsStale = true;
     this.known = this.core.edits;
     // A cell makes the sheet store its row, so the rows reach at least
     // this far; a cell taken away can pull the reach back, so that reads
@@ -905,11 +958,53 @@ export class Worksheet {
       index.order = undefined;
     }
     columns.add(column);
-    const reach = Math.max(index.reach.get(row) ?? 0, column);
-    index.reach.set(row, reach);
-    index.maxRow = Math.max(index.maxRow, row);
-    index.maxColumn = Math.max(index.maxColumn, column);
-    index.widest = Math.max(index.widest, reach);
+    this.reached(index, row, column);
+  }
+
+  /**
+   * @internal Said when `null` is written into a cell. {@link cellWritten}
+   * throws the index out for a cell that is cleared, and the next read
+   * walks the whole sheet to build it again; a row handed to `addRow` may
+   * hold a `null` or two, and every row after it would pay for that walk.
+   * So the one cell is looked at again and nothing else is touched. The
+   * index has to be true of the sheet up to this write.
+   */
+  cellEmptied(row: number, column: number): void {
+    this.anchorsStale = true;
+    this.known = this.core.edits;
+    if (this.layout?.rows === row && !this.core.hasRow(row))
+      this.layout = undefined;
+    const index = this.cells;
+    if (index === undefined) return;
+    // A cell of a merge counts for as long as the merge is there.
+    if (this.core.cell(row, column).merge !== undefined) return;
+    const columns = index.rows.get(row);
+    if (columns?.delete(column) && columns.size === 0) {
+      index.rows.delete(row);
+      index.order = undefined;
+      index.extent = undefined;
+    }
+    if (this.core.hasCell(row, column)) {
+      // Empty, and still stored for the format it has.
+      this.reached(index, row, column);
+      return;
+    }
+    if (index.reach.get(row) !== column) return;
+    // The end of the row went. How far the rest reaches is worked out when
+    // it is asked for: a row emptied from its end loses it every time.
+    index.shrunk.add(row);
+    index.extent = undefined;
+  }
+
+  /**
+   * Said of each cell a table was written over, once all of it is: the
+   * core writes some of them itself, and moves or empties others, so what
+   * the cell holds now decides whether it was written or emptied.
+   */
+  private cellSettled(row: number, column: number): void {
+    if (this.core.cell(row, column).value.kind === 'empty')
+      this.cellEmptied(row, column);
+    else this.cellWritten(row, column, false);
   }
 
   /**
@@ -920,16 +1015,17 @@ export class Worksheet {
    */
   cellStyled(row: number, column: number): void {
     this.known = this.core.edits;
+    // A cell given the format its row or column already shows is not stored.
+    if (!this.core.hasCell(row, column)) return;
+    if (this.layout !== undefined && this.layout.rows < row)
+      this.layout = { rows: row, columns: this.layout.columns };
     const index = this.cells;
     if (index === undefined) return;
     // Only ever further out: the sheet goes on storing a cell whose
     // format is taken off again, as ExcelJS goes on holding one whose
     // `font` is set to `null` (4.4.0 measured, 2026-12-06). Taking a
     // cell away is a write of the row, which says so as a cleared one.
-    const reach = Math.max(index.reach.get(row) ?? 0, column);
-    index.reach.set(row, reach);
-    index.maxColumn = Math.max(index.maxColumn, column);
-    if (index.rows.has(row)) index.widest = Math.max(index.widest, reach);
+    this.reached(index, row, column);
   }
 
   /**
@@ -1232,7 +1328,14 @@ export class Worksheet {
     );
     const ref = formatRange(range);
     this.core.merge(ref);
-    this.spans = undefined;
+    // One more merge is all that changes, and `addRow` asks how far they
+    // reach: reading every one of them again would make a sheet that
+    // merges cells on each row it adds read them once for each.
+    if (this.spans !== undefined) {
+      this.spans.ranges.push(range);
+      this.spans.bottom = Math.max(this.spans.bottom, range.bottom);
+      delete this.spans.covered;
+    }
     try {
       const master = this.core.cell(range.top, range.left);
       this.materialize(master);
@@ -1580,7 +1683,19 @@ export class Worksheet {
     for (const col of this.core.rowCells(row)) reached.add(at(row, col));
     for (const group of this.shareRows.get(row) ?? [])
       for (const key of group.cells) reached.add(key);
-    for (const cell of this.cellsAt(reached)) cell.style = input;
+    this.styleCells(reached, input);
+  }
+
+  /**
+   * Puts a format on these cells, and says so of each: a write that goes
+   * unsaid reads as one made past compat, and the next read walks the
+   * whole sheet again.
+   */
+  private styleCells(keys: ReadonlySet<string>, input: StyleInput): void {
+    for (const cell of this.cellsAt(keys)) {
+      cell.style = input;
+      this.cellStyled(cell.row, cell.col);
+    }
   }
 
   /** @internal The same for a column and the cells it already holds. */
@@ -1592,7 +1707,7 @@ export class Worksheet {
       if (this.core.hasCell(row, column)) reached.add(at(row, column));
     for (const group of this.shareColumns.get(column) ?? [])
       for (const key of group.cells) reached.add(key);
-    for (const cell of this.cellsAt(reached)) cell.style = input;
+    this.styleCells(reached, input);
   }
 
   /**
@@ -1615,6 +1730,7 @@ export class Worksheet {
    * which a file says and a splice must not leave behind.
    */
   clearRowStyle(row: number): void {
+    this.fresh(); // before what this writes counts as all there was
     this.core.row(row).clearStyle();
     this.layoutWritten(row, 0, true);
   }
@@ -1729,13 +1845,14 @@ export class Worksheet {
   }
 
   /**
-   * @internal Every cell one part written into this one reaches: the cells
-   * it shares a format object with, or itself alone.
+   * @internal The cells this one shares a format object with, itself among
+   * them, which one part written into it reaches. `undefined` for a cell
+   * that shares with none, which is every cell of a sheet with no merges.
    */
-  sharedWith(row: number, col: number, into: Set<string>): void {
-    const group = this.shares.get(at(row, col));
-    if (group === undefined) into.add(at(row, col));
-    else for (const key of group.cells) into.add(key);
+  sharedWith(row: number, col: number): ReadonlySet<string> | undefined {
+    return this.shares.size === 0
+      ? undefined
+      : this.shares.get(at(row, col))?.cells;
   }
 
   /** @internal The cells these keys stand for. */
@@ -1834,7 +1951,9 @@ export class Worksheet {
 
   /** @internal How far the cells of one row reach; 0 where none does. */
   rowReach(row: number): number {
-    return this.cellIndex.reach.get(row) ?? 0;
+    const index = this.cellIndex;
+    if (index.shrunk.has(row)) this.measure(index, row);
+    return index.reach.get(row) ?? 0;
   }
 
   /**
@@ -2711,7 +2830,7 @@ export class Worksheet {
 
   /** How many rows hold a value. */
   get actualRowCount(): number {
-    return this.filled.length;
+    return this.cellIndex.rows.size;
   }
 
   get lastRow(): Row | undefined {
@@ -2838,7 +2957,7 @@ export class Worksheet {
    */
   get columns(): Column[] {
     const last = Math.max(
-      this.cellIndex.maxColumn,
+      this.extent.maxColumn,
       this.layoutReach.columns,
       ...this.definitions.keys(),
       0,
@@ -2971,7 +3090,7 @@ export class Worksheet {
    * 2026-12-06).
    */
   get columnCount(): number {
-    return this.cellIndex.widest;
+    return this.extent.widest;
   }
 
   /** How many columns hold a value. */
@@ -3105,7 +3224,7 @@ export class Worksheet {
     // row is said on its own: a row of the table holding no value at all
     // is in no index, and `rowCount` counted it out (ExcelJS said 2 for a
     // header and one empty row where compat said 1, 4.4.0, 2026-11-27).
-    for (const [row, col] of footprint) this.cellWritten(row, col, false);
+    for (const [row, col] of footprint) this.cellSettled(row, col);
     this.touch(range.bottom);
     // A new table, even where one of that name was here before and went
     // through the core: nothing of the old one's is this one's. It is
@@ -3352,7 +3471,7 @@ export class Worksheet {
       if (moved || !movesTotals) this.restoreCells(before);
       throw error;
     }
-    for (const [row, col] of footprint) this.cellWritten(row, col, false);
+    for (const [row, col] of footprint) this.cellSettled(row, col);
     this.touch(range.bottom);
   }
 
@@ -3380,6 +3499,7 @@ export class Worksheet {
     headerRow: boolean | undefined,
     buttons: readonly TableButtonEdit[],
   ): void {
+    this.fresh(); // before what this writes counts as all there was
     const entry = this.tableEntry(name);
     // The rows and columns were read against a table; if that is not the
     // table of this name now, they belong nowhere. compat marks its own

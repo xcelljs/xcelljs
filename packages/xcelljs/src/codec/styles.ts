@@ -148,20 +148,29 @@ class Table<T> {
 
 const CANONICAL = Spelling.DEFAULT;
 
-/** Changes of style made before, and the cell formats they led to. */
+/** One change of style: what it says, and what became of each format given it. */
+export interface StyleChange {
+  readonly copy: unknown;
+  readonly formats: Map<number, number>;
+}
+
+/** The changes of style made so far, and where each led. */
 export interface StyleChanges {
-  /** By the format changed and what the change says. */
-  readonly texts: Map<string, number>;
-  /** By the object that said it: what it said then, and what became of each format. */
-  readonly inputs: WeakMap<
-    object,
-    { readonly copy: unknown; readonly formats: Map<number, number> }
-  >;
+  /** By what the change says. */
+  readonly texts: Map<string, StyleChange>;
+  /** By the object that said it, as it was then. */
+  readonly inputs: WeakMap<object, StyleChange>;
+  /** The ones looked up in `texts` last, newest first. */
+  recent: readonly StyleChange[];
+  /** How many formats the changes in `texts` hold between them, or more. */
+  held: number;
 }
 
 const noChanges = (): StyleChanges => ({
   texts: new Map(),
   inputs: new WeakMap(),
+  recent: [],
+  held: 0,
 });
 
 /**

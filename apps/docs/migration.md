@@ -31,8 +31,9 @@ Two rules explain nearly everything on this page:
 
 - **Node.js 22.13 or later**, or a browser, Bun, Deno or an edge runtime. The
   package is ESM only; CommonJS code can still `require` it on those versions.
-- **TypeScript has to read `exports`**: `moduleResolution` must be `node16`,
-  `nodenext` or `bundler`. With the old `node10` no import of compat is found.
+- **TypeScript 5.7 or later**, where you use it, and it has to read `exports`:
+  `moduleResolution` must be `node16`, `nodenext` or `bundler`. With the old `node10`
+  no import of compat is found.
 
 ## Changing the imports
 
@@ -52,7 +53,8 @@ package (`exceljs/dist/es5`), mocks (`jest.mock('exceljs')`), `declare module
 ## What to change by hand
 
 **Bytes.** `writeBuffer()` gives a `Uint8Array`, not a Node.js `Buffer`. Where a
-`Buffer` is needed: `Buffer.from(await wb.xlsx.writeBuffer())`.
+`Buffer` is needed: `Buffer.from(await wb.xlsx.writeBuffer())`. A `Blob` takes the bytes as
+they are, `new Blob([bytes])`, with no type assertion.
 
 **Styles.** What is read is frozen. Changing a part in place throws a `TypeError` in a
 module; assign it instead:
@@ -181,6 +183,13 @@ a formula with a parenthesis, a bracket or a quote left open.
   of a file you read come out as they went in.
 - **Conditional formats are numbered by their order**; the `priority` you give
   decides nothing.
+- **The same data validation on cells side by side is written as one rule** over the
+  range, as in ExcelJS. ExcelJS does so with a formula such as `ISNUMBER(A7)` too, and
+  every cell but the first then checks another cell than you said. Compat joins rules only
+  where each formula is a number, a literal list or an absolute reference (`$A$1:$A$9`),
+  and writes one for each cell otherwise, for a name or a function too. Excel reads
+  65,534 rules in a sheet, and a sheet holds no more before it is written either: over
+  very many cells, give the range at once with `ws.dataValidations.add('B2:B20000', rule)`.
 
 ### CSV
 

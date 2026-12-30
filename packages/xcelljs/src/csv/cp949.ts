@@ -211,7 +211,7 @@ function fillExtension(built: Map<string, number>, ks: ReadonlySet<string>) {
  * refused by name: writing `?` in its place would hand back a file that
  * says something else without saying so.
  */
-export function encodeCp949(text: string): Uint8Array {
+export function encodeCp949(text: string): Uint8Array<ArrayBuffer> {
   const pairs = cp949Table();
   const out: number[] = [];
   for (const char of text) {

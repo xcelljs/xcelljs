@@ -68,7 +68,7 @@ describe('Validations', () => {
     expect(table.at(1, 3)!.type).toBe('list');
     expect(table.at(1, 2)).toBeUndefined();
     expect(table.isModified).toBe(false);
-    expect(table.body(Scope.of(ns))).toBe(
+    expect(table.body(Scope.of(ns)).xml).toBe(
       FILE.replace(/^<dataValidations[^>]*>/, '').replace(
         '</dataValidations>',
         '',
@@ -89,7 +89,7 @@ describe('Validations', () => {
     expect(() => table.add([r('F1:F5'), r('F5:G5')], rule)).toThrow(
       /over F5:G5: it overlaps F1:F5/,
     );
-    expect(table.body(Scope.of(new Spelling('x', false, 'r')))).toContain(
+    expect(table.body(Scope.of(new Spelling('x', false, 'r'))).xml).toContain(
       '<x:dataValidation type="whole" operator="greaterThan" allowBlank="1" showInputMessage="1" showErrorMessage="1" sqref="B1:B5 D1"><x:formula1>0</x:formula1></x:dataValidation>',
     );
   });
@@ -111,7 +111,7 @@ describe('Validations', () => {
     });
     table.add([r('B1')], { ...rule, operator: 'between', formula2: '9' });
     const hidden = Scope.of(ns).enter([{ name: 'xmlns', value: 'urn:other' }]);
-    expect(table.body(hidden)).toBe(
+    expect(table.body(hidden).xml).toBe(
       `<dataValidation xmlns="${NS_MAIN}" errorStyle="information" showDropDown="1" errorTitle="T" error="E &amp; F" promptTitle="PT" prompt="P" sqref="A1"/>` +
         `<dataValidation xmlns="${NS_MAIN}" type="whole" allowBlank="1" showInputMessage="1" showErrorMessage="1" sqref="B1"><formula1>0</formula1><formula2>9</formula2></dataValidation>`,
     );
@@ -122,7 +122,7 @@ describe('Validations', () => {
     table.replace([r('A1')], rule);
     expect(table.at(1, 1)).toEqual(rule);
     // The rest of the old element is still the file's own.
-    expect(table.body(Scope.of(ns))).toContain(
+    expect(table.body(Scope.of(ns)).xml).toContain(
       '<dataValidation type="list" allowBlank="1" showDropDown="1" sqref="A2:A10 C1" xr:uid="{1}"><formula1>"a,b"</formula1></dataValidation>',
     );
 
@@ -135,11 +135,11 @@ describe('Validations', () => {
     expect(() => full.replace([r('A1')], rule)).toThrow(WriteError);
     expect(full.size).toBe(MAX_VALIDATIONS);
     expect(full.at(1, 1)).toMatchObject({ type: 'list' });
-    expect(full.body(Scope.of(ns))).toContain(
+    expect(full.body(Scope.of(ns)).xml).toContain(
       '<dataValidation type="list" allowBlank="1" showDropDown="1" sqref="A1:A10 C1" xr:uid="{1}"><formula1>"a,b"</formula1></dataValidation>',
     );
     // The element xcelljs only passes through is still there too.
-    expect(full.body(Scope.of(ns))).toContain('<z:x/>');
+    expect(full.body(Scope.of(ns)).xml).toContain('<z:x/>');
   });
 
   it('removes validation from cells, shrinking rules', () => {
@@ -149,7 +149,7 @@ describe('Validations', () => {
     expect(table.remove(r('A3:C1'))).toBe(true);
     expect(table.list()[0]!.ranges).toEqual(['A4:A10']);
     // The original element keeps everything but its sqref.
-    expect(table.body(Scope.of(ns))).toContain(
+    expect(table.body(Scope.of(ns)).xml).toContain(
       '<dataValidation type="list" allowBlank="1" showDropDown="1" sqref="A4:A10" xr:uid="{1}"><formula1>"a,b"</formula1></dataValidation>',
     );
     table.add([r('A1:A3')], rule); // the cells are free again
@@ -164,7 +164,7 @@ describe('Validations', () => {
       ns,
     );
     table.remove(r('A1:A2'));
-    const body = table.body(Scope.of(ns));
+    const body = table.body(Scope.of(ns)).xml;
     expect(body).toBe(
       '<dataValidation type="whole" operator="greaterThan" prompt="n &gt; 0" error=\'n > 0\' sqref="A3:A9"><formula1>0</formula1></dataValidation>',
     );
@@ -199,6 +199,25 @@ describe('Validations', () => {
     ).toThrow(/over B2:C3: it overlaps A1:B2/);
   });
 
+  it('stays fast when the rule of each cell is set in turn', () => {
+    const start = cpuMillis();
+    const table = new Validations(undefined, ns);
+    const other = { ...rule, formula1: '1' };
+    for (let row = 1; row <= 20_000; row++)
+      table.replace([{ top: row, left: 2, bottom: row, right: 2 }], rule);
+    // And over again, and into the middle of one rule over many cells.
+    table.add([r('D1:D20000')], rule);
+    for (let row = 2; row <= 20_000; row += 2)
+      for (const left of [2, 4])
+        table.replace([{ top: row, left, bottom: row, right: left }], other);
+    expect(table.size).toBe(20_000 + 1 + 10_000);
+    expect(table.at(9, 4)).toBe(rule);
+    expect(table.at(10, 4)).toBe(other);
+    // CPU milliseconds (`cpuMillis`). Taking every rule down to put it back
+    // if need be, once for each cell, is 20,000 × 20,000 of them.
+    expect(cpuMillis() - start).toBeLessThan(4000);
+  });
+
   it('refuses to remove the last rule when that would drop other elements', () => {
     const table = new Validations(
       '<dataValidations><dataValidation sqref="A1"/><z:x xmlns:z="urn:z"/></dataValidations>',
@@ -231,6 +250,131 @@ describe('Validations', () => {
     // CPU milliseconds (`cpuMillis`). One rule per row, each removal
     // walking them all, is 20,000 × 10,000 comparisons.
     expect(cpuMillis() - start).toBeLessThan(3000);
+  });
+});
+
+describe('a rule over many ranges', () => {
+  const many = (count: number) => {
+    const table = new Validations(undefined, ns);
+    const ranges = Array.from({ length: count }, (_, i) => r(`A${i * 2 + 1}`));
+    table.add(ranges, rule);
+    return table;
+  };
+
+  it('keeps the rest in order when some are cut', () => {
+    const table = new Validations(undefined, ns);
+    table.add([r('A1:A3'), r('C1'), r('B1:B9'), r('D1:D2')], rule);
+    expect(table.remove(r('A2:C2'))).toBe(true);
+    expect(table.list()[0]!.ranges).toEqual([
+      'A1',
+      'A3',
+      'C1',
+      'B1',
+      'B3:B9',
+      'D1:D2',
+    ]);
+    expect(table.at(2, 2)).toBeUndefined();
+    expect(table.at(3, 2)).toBe(rule);
+  });
+
+  it('loses them all at once fast', () => {
+    const table = many(100_000);
+    const start = cpuMillis();
+    expect(table.remove(r('A1:A200000'))).toBe(true);
+    expect(table.size).toBe(0);
+    // CPU milliseconds (`cpuMillis`). Looking each of them up in the list
+    // is 100,000 × 50,000 comparisons.
+    expect(cpuMillis() - start).toBeLessThan(2000);
+  });
+});
+
+describe('what is written for rules on cells side by side', () => {
+  const written = (table: Validations) => {
+    const { xml, count } = table.body(Scope.of(ns));
+    const back = new Validations(
+      `<dataValidations>${xml}</dataValidations>`,
+      ns,
+    );
+    expect(back.size).toBe(count);
+    return back;
+  };
+  const over = (table: Validations) =>
+    table.list().map(({ ranges }) => ranges.join(' '));
+
+  it('is one element where they say the same', () => {
+    const table = new Validations(undefined, ns);
+    const other = { ...rule, prompt: 'P' };
+    for (const cell of ['B2', 'C2', 'E2', 'B3', 'C3', 'E3', 'B4', 'C4', 'E5'])
+      table.add([r(cell)], { ...rule });
+    table.add([r('D2')], other);
+    table.add([r('B5')], other);
+    // What is held stays as it was given; only the file says it shorter.
+    expect(table.size).toBe(11);
+    const back = written(table);
+    expect(over(back)).toEqual(['B2:C4', 'E2:E3', 'E5', 'D2', 'B5']);
+    expect(table.size).toBe(11);
+    for (let row = 1; row <= 6; row++)
+      for (let col = 1; col <= 6; col++)
+        expect(back.at(row, col)).toEqual(table.at(row, col));
+  });
+
+  it('is an element each where a formula may count from its cell', () => {
+    for (const formula1 of [
+      'A2>0',
+      '$A2',
+      'A$2',
+      'A:A',
+      'S!B7',
+      // What reads A1 here is not all told by its own reference, and a name
+      // may be written to count from the cell using it.
+      'SUM(A1:EndCell)>0',
+      'SUM(S!A1:S!$A$5)>0',
+      'A1:S!$A$5',
+      'G2>S!$B$7',
+      'Choices',
+      'TODAY()',
+    ]) {
+      const table = new Validations(undefined, ns);
+      for (const cell of ['B2', 'B3'])
+        table.add([r(cell)], { ...rule, type: 'custom', formula1 });
+      expect(over(written(table)), formula1).toEqual(['B2', 'B3']);
+    }
+    for (const formula1 of ['$A$2:$A$9', '"a,b"', '10', 'S!$B$7']) {
+      const table = new Validations(undefined, ns);
+      for (const cell of ['B2', 'B3'])
+        table.add([r(cell)], { ...rule, type: 'custom', formula1 });
+      const back = written(table);
+      expect(over(back), formula1).toEqual(['B2:B3']);
+      // Any cell can be taken out of it, as it could before.
+      expect(back.remove(r('B2'))).toBe(true);
+      expect(over(back), formula1).toEqual(['B3']);
+    }
+  });
+
+  it('leaves the file’s own elements, and lists of ranges, as they are', () => {
+    const table = new Validations(
+      '<dataValidations><dataValidation type="whole" operator="greaterThan" allowBlank="1" showInputMessage="1" showErrorMessage="1" sqref="A1"><formula1>0</formula1></dataValidation></dataValidations>',
+      ns,
+    );
+    expect(table.at(1, 1)).toEqual(rule);
+    table.add([r('A2')], rule);
+    table.add([r('A3')], rule);
+    table.add([r('A4'), r('A6')], rule);
+    expect(over(written(table))).toEqual(['A1', 'A2:A3', 'A4 A6']);
+  });
+
+  it('is written fast', () => {
+    const table = new Validations(undefined, ns);
+    for (let row = 1; row <= 10_000; row++)
+      for (let col = 1; col <= 5; col++)
+        table.add([{ top: row, left: col, bottom: row, right: col }], {
+          ...rule,
+          formula1: String(col),
+        });
+    const start = cpuMillis();
+    expect(table.body(Scope.of(ns)).count).toBe(5);
+    // CPU milliseconds (`cpuMillis`), with 50,000 rules to go through.
+    expect(cpuMillis() - start).toBeLessThan(2000);
   });
 });
 
@@ -277,7 +421,15 @@ describe('relative formulas', () => {
       }),
     );
     expect(table.remove(r('A1:G1'))).toBe(true);
-    for (const relative of ['A1', '$A1', 'H1:H9', 'TODAY()', 'Sheet!A1'])
+    for (const relative of [
+      'A1',
+      '$A1',
+      'H1:H9',
+      'TODAY()',
+      'Sheet!A1',
+      'G2>Data!$B$2',
+      'A1:Data!$B$2',
+    ])
       expect(() => {
         const t = new Validations(undefined, ns);
         t.add([r('A1:A9')], { ...rule, formula1: relative, formula2: '1' });
@@ -311,7 +463,7 @@ describe('following row edits', () => {
       [['B4'], 'A7>"a&b"'],
       [['C1'], '$A$1:$A$7'],
     ]);
-    const body = table.body(Scope.of(ns));
+    const body = table.body(Scope.of(ns)).xml;
     expect(body).toBe(
       '<x:dataValidation type="custom" sqref="B2" xmlns:xr="http://schemas.microsoft.com/office/spreadsheetml/2014/revision" xr:uid="{U}" xmlns:c="urn:c" c:uid="{C}"><x:formula1>#REF!&gt;"a&amp;b"</x:formula1><x:formula2/></x:dataValidation>' +
         // The copies drop the revision id and keep a uid of another namespace.
@@ -323,7 +475,7 @@ describe('following row edits', () => {
     // Shrunk later, a moved rule keeps its new formulas.
     table.add([r('C5:C6')], rule);
     table.remove(r('C6'));
-    expect(table.body(Scope.of(ns))).toContain(
+    expect(table.body(Scope.of(ns)).xml).toContain(
       '<x:dataValidation type="list" sqref="C1"><x:formula1>$A$1:$A$7',
     );
   });
@@ -338,7 +490,7 @@ describe('following row edits', () => {
     table.mapFormulas((formula) =>
       formula.replace(/\bData\b/g, 'Sales').replace('3', 'Data!A1'),
     );
-    const written = table.body(Scope.of(ns));
+    const written = table.body(Scope.of(ns)).xml;
     // The element that is not a rule at all is kept as it was read.
     expect(written).toContain('<z:x/>');
     expect(written).toContain('<formula1>"a,b"</formula1>');
@@ -355,7 +507,7 @@ describe('following row edits', () => {
     );
     table.add([r('D4:D9')], { ...rule, formula1: 'D4>0' });
     table.shift(insert, scope);
-    expect(table.body(Scope.of(ns))).toBe(
+    expect(table.body(Scope.of(ns)).xml).toBe(
       '<dataValidation type="custom" sqref="A7"><formula1/><formula2>A7</formula2></dataValidation>' +
         '<dataValidation type="whole" operator="greaterThan" allowBlank="1" showInputMessage="1" showErrorMessage="1" sqref="D6:D11"><formula1>D6&gt;0</formula1></dataValidation>',
     );

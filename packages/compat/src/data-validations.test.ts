@@ -8,6 +8,8 @@ import { describe, expect, it } from 'vitest';
 
 import { MAX_VALIDATION_CELLS } from './data-validations';
 import { Workbook } from './index';
+import { cpuMillis } from './testing/cpu';
+import { partOf } from './testing/package';
 
 const LIST = { type: 'list' as const, formulae: ['"a,b"'] };
 const WHOLE = {
@@ -349,5 +351,59 @@ describe('a model that keeps one cell out of the middle of a rule', () => {
     ]);
     expect(ws.dataValidations.find('B2')).toBeUndefined();
     expect(ws.dataValidations.find('C3')).toEqual(WHOLE);
+  });
+});
+
+describe('a rule for every row', () => {
+  const ROWS = 10_000;
+
+  // CPU milliseconds (`cpuMillis`). Going over the rules there are for
+  // each new one is 10,000 × 10,000 of them, which takes tens of seconds.
+  it('is put on, changed and copied in the time its cells take', () => {
+    const ws = sheet();
+    const start = cpuMillis();
+    for (let row = 1; row <= ROWS; row++) {
+      ws.getCell(row, 1).dataValidation = { ...LIST };
+      ws.dataValidations.add(`B${row}`, { ...WHOLE });
+      ws.dataValidations.add(`C${row}:D${row}`, { ...WHOLE });
+    }
+    for (let row = 1; row <= ROWS; row++)
+      ws.getCell(row, 1).dataValidation = { ...(row % 2 ? WHOLE : LIST) };
+    const { model } = ws.dataValidations;
+    ws.dataValidations.model = model;
+    expect(cpuMillis() - start).toBeLessThan(6000);
+    expect(ws.dataValidations.find('A9')).toEqual(WHOLE);
+    expect(ws.dataValidations.find('A10')).toEqual(LIST);
+    expect(ws.core.dataValidations).toHaveLength(3 * ROWS);
+  });
+
+  it('is written as one, as ExcelJS writes it', async () => {
+    const wb = new Workbook();
+    const ws = wb.addWorksheet('S');
+    for (let row = 2; row <= 100; row++) {
+      ws.getCell(row, 2).dataValidation = { ...LIST };
+      ws.getCell(row, 3).dataValidation = { ...WHOLE };
+      // This one counts from its own cell. ExcelJS joins these too, and
+      // every cell but the first then checks another (4.4.0 measured,
+      // 2026-12-07).
+      ws.getCell(row, 4).dataValidation = {
+        type: 'custom',
+        formulae: ['ISNUMBER(D2)'],
+      };
+    }
+    const bytes = await wb.xlsx.writeBuffer();
+    expect(partOf(bytes, 'xl/worksheets/sheet1.xml')).toContain(
+      '<dataValidations count="101">',
+    );
+    const back = new Workbook();
+    await back.xlsx.load(bytes);
+    const read = back.getWorksheet('S')!;
+    expect(
+      read.core.dataValidations.slice(0, 4).map((entry) => entry.ranges),
+    ).toEqual([['B2:B100'], ['C2:C100'], ['D2'], ['D3']]);
+    for (const address of ['B2', 'B100', 'B101', 'C50', 'D50'])
+      expect(read.getCell(address).dataValidation, address).toEqual(
+        ws.getCell(address).dataValidation,
+      );
   });
 });

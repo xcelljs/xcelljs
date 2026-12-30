@@ -99,6 +99,7 @@ import {
 import { type NoteContext, type NoteSources, SheetNotes } from './notes';
 import { overlaps, rangesOf } from './ranges';
 import { RelationshipIds } from './relationship-ids';
+import { RowMap } from './row-map';
 import { Scope } from './scope';
 import { WORKSHEET_ORDER, insertionPoint, sectionEdit } from './sections';
 import { parseStringItem } from './shared-strings';
@@ -392,7 +393,7 @@ export interface SharedAnchor {
 }
 
 export class WorksheetPart {
-  readonly rows = new Map<number, RowRecord>();
+  readonly rows = new RowMap<RowRecord>();
   /** How many times the sheet has changed; `modified` reads it. */
   private changes = 0;
   /** Array formula ranges, keyed by anchor `row:col`. */
@@ -3478,13 +3479,13 @@ export class WorksheetPart {
         'dataValidations',
         (start) => {
           if (table.size === 0) return '';
-          const count = String(table.size);
+          const scope = Scope.of(this.ns).enter(start?.attributes ?? []);
+          const { xml, count } = table.body(scope);
           const name = start?.name ?? this.ns.qualify('dataValidations');
           const open = start
-            ? setAttribute(start.open, 'count', count)
+            ? setAttribute(start.open, 'count', String(count))
             : `<${name} count="${count}">`;
-          const scope = Scope.of(this.ns).enter(start?.attributes ?? []);
-          return `${open}${table.body(scope)}</${name}>`;
+          return `${open}${xml}</${name}>`;
         },
       );
       if (edit) edits.push([rank('dataValidations'), edit]);

@@ -238,14 +238,11 @@ export class Worksheet {
 
   /**
    * The last row the sheet stores, or 0 where it stores none. The same
-   * rows {@link rowNumbers} lists, without the list: asking for the
-   * furthest one need not order them, and a sheet can hold hundreds of
-   * thousands.
+   * rows {@link rowNumbers} lists, without the list: this does not walk
+   * the sheet, so it can be asked before every row that is added.
    */
   lastRowNumber(): number {
-    let last = 0;
-    for (const row of this.part.rows.keys()) if (row > last) last = row;
-    return last;
+    return this.part.rows.last;
   }
 
   /**
@@ -305,7 +302,7 @@ export class Worksheet {
    * The sheet's used range as the bytes of a CSV file: {@link toCsvText}
    * encoded, with a byte-order mark unless told otherwise.
    */
-  toCsv(options: CsvWriteOptions = {}): Uint8Array {
+  toCsv(options: CsvWriteOptions = {}): Uint8Array<ArrayBuffer> {
     return writeCsvBytes(this.valueRows(), options);
   }
 

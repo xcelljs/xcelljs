@@ -463,7 +463,7 @@ export function csvOf(
   sheet: CoreWorksheet,
   { map, date, skipEmptyRows, dropLastRowEnd, writer }: CsvWriting,
   valueAt: (row: number, col: number) => CompatCellValue,
-): Uint8Array {
+): Uint8Array<ArrayBuffer> {
   const written = (value: CellValue): CellValue => {
     if (value.kind === 'formula') return written(value.result ?? EMPTY);
     return value.kind === 'date' && date ? date(value.value) : value;

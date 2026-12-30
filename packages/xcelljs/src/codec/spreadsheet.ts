@@ -1263,7 +1263,7 @@ export class SpreadsheetDocument {
     );
   }
 
-  async write(options: WriteOptions = {}): Promise<Uint8Array> {
+  async write(options: WriteOptions = {}): Promise<Uint8Array<ArrayBuffer>> {
     await this.commit();
     // What is looked at and what goes out are the same object: a save
     // drops some parts (the calculation chain, signatures), and

@@ -4,6 +4,7 @@ import { parseRange } from '../model/address';
 import {
   anchorFree,
   cornerOf,
+  joinRanges,
   placedBy,
   rangesOf,
   readableSqref,
@@ -16,6 +17,19 @@ import {
 } from './ranges';
 
 const r = (text: string) => parseRange(text)!;
+
+describe('joinRanges', () => {
+  it('joins what lies one below the other, then side by side', () => {
+    const join = (...texts: string[]) => joinRanges(texts.map(r));
+    expect(join()).toEqual([]);
+    expect(join('A3', 'A1', 'A2')).toEqual([r('A1:A3')]);
+    expect(join('B1', 'A2', 'A1', 'B2')).toEqual([r('A1:B2')]);
+    expect(join('A1:C1', 'A2:C5')).toEqual([r('A1:C5')]);
+    // A gap, or an edge that does not line up, keeps them apart.
+    expect(join('A1', 'A3', 'C1')).toEqual([r('A1'), r('C1'), r('A3')]);
+    expect(join('A1:B1', 'A2')).toEqual([r('A1:B1'), r('A2')]);
+  });
+});
 
 describe('subtract', () => {
   it('cuts a hole into up to four pieces', () => {
@@ -45,6 +59,21 @@ describe('sqref helpers', () => {
   it('judges anchors', () => {
     expect(anchorFree(['1', undefined, '$A$1'])).toBe(true);
     expect(anchorFree(['A1'])).toBe(false);
+    for (const absolute of [
+      'Data!$A$1',
+      '한글_1.x!$A$1:$B$2',
+      "'a b'!$A$1",
+      '[1]Data!$A$1',
+    ])
+      expect(anchorFree([absolute]), absolute).toBe(true);
+    // The sheet name ends at the operator, and what is before it counts.
+    for (const relative of [
+      'G2>Data!$B$2',
+      'A1:Data!$B$2',
+      'A1&Data!$B$2',
+      '-A1+Data!$B$2',
+    ])
+      expect(anchorFree([relative]), relative).toBe(false);
     expect(sameAnchor([r('A1:B9')], [r('A1:B4'), r('A6:B9')])).toBe(true);
     expect(sameAnchor([r('A1:B9')], [r('A2:B9')])).toBe(false);
     // Only the corner of all the ranges counts, not which range comes first.

@@ -130,6 +130,12 @@ try {
      import ExcelJS from '@xcelljs/compat';
      export const ws: Worksheet = new Workbook().addSheet('Data');
      export const old: ExcelJS.Worksheet = new ExcelJS.Workbook().addWorksheet('Data');
+     // What a Blob takes, which a Uint8Array over any buffer is not.
+     export const bytes: Promise<Uint8Array<ArrayBuffer>>[] = [
+       new Workbook().write(),
+       new ExcelJS.Workbook().xlsx.writeBuffer(),
+       new ExcelJS.Workbook().csv.writeBuffer(),
+     ];
      // @ts-expect-error a Date is refused
      ws.cell('A1').value = new Date();
      // @ts-expect-error a path is not a file's bytes

@@ -444,7 +444,8 @@ describe('what the two spell differently', () => {
     // Fill the sheet to the number Excel reads, so splitting A1:A2 into
     // two has nowhere to go.
     for (let row = 3; row <= MAX_VALIDATIONS + 1; row++)
-      ws.core.addDataValidation(`A${row}`, rule);
+      // Each says something else, or the file would hold them as one.
+      ws.core.addDataValidation(`A${row}`, { ...rule, prompt: `${row}` });
     expect(ws.core.dataValidations).toHaveLength(MAX_VALIDATIONS);
     expect(() => {
       ws.getCell('A2').dataValidation = {

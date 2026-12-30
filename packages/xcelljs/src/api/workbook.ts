@@ -444,7 +444,7 @@ export class Workbook {
    * is given, because it puts bytes out sheet by sheet and has no
    * moment like this one.
    */
-  async write(options: WriteOptions = {}): Promise<Uint8Array> {
+  async write(options: WriteOptions = {}): Promise<Uint8Array<ArrayBuffer>> {
     return this.document.write(options);
   }
 
