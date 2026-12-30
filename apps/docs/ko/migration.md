@@ -31,8 +31,9 @@ compat의 동작은 대부분 다음 두 가지 원칙으로 설명됩니다.
 
 - **Node.js 22.13 이상**, 브라우저, Bun, Deno, 엣지 런타임 중 하나가 필요합니다. ESM 전용 패키지지만, 지원하는
   Node.js 버전에서는 CommonJS 코드에서도 `require`로 불러올 수 있습니다.
-- **TypeScript의 `moduleResolution` 설정을 확인하세요.** 패키지의 `exports`를 인식하는 `node16`, `nodenext`,
-  `bundler` 중 하나여야 합니다. 이전 방식인 `node10`에서는 모듈을 찾지 못합니다.
+- **TypeScript를 쓴다면 5.7 이상이어야 하고, `moduleResolution` 설정도 확인하세요.** 패키지의
+  `exports`를 인식하는 `node16`, `nodenext`, `bundler` 중 하나여야 합니다. 이전 방식인 `node10`에서는 모듈을 찾지
+  못합니다.
 
 ## import 변경 {#changing-the-imports}
 
@@ -51,7 +52,8 @@ npx -p @xcelljs/codemod xcell-codemod --check . # 파일을 수정하지 않고 
 ## 직접 수정할 코드 {#what-to-change-by-hand}
 
 **반환 타입.** `writeBuffer()`는 Node.js의 `Buffer`가 아닌 `Uint8Array`를 반환합니다. `Buffer`가 필요하면
-`Buffer.from(await wb.xlsx.writeBuffer())`로 변환하세요.
+`Buffer.from(await wb.xlsx.writeBuffer())`로 변환하세요. `Blob`에는 타입 단언 없이 `new Blob([bytes])`처럼 바로
+넘길 수 있습니다.
 
 **스타일.** 읽어 온 스타일은 수정할 수 없는 객체라서, 속성을 직접 바꾸면 ES 모듈에서는 `TypeError`가
 발생합니다. 새 객체를 대입하세요.
@@ -169,6 +171,11 @@ ExcelJS README의 예제가 compat에서도 동작하는지 테스트로 확인�
   없습니다.
 - **직접 다루지 않는 내용도 보존합니다.** 원본 파일의 차트, 피벗 테이블, 매크로 등을 그대로 유지합니다.
 - **조건부 서식의 우선순위는 추가한 순서대로 정해집니다.** `priority`를 직접 지정해도 반영되지 않습니다.
+- **나란히 있는 셀에 같은 데이터 유효성 검사를 지정하면 범위 하나로 합쳐서 저장합니다.** ExcelJS와 같은
+  동작입니다. 다만 ExcelJS는 `ISNUMBER(A7)`처럼 상대 참조가 있는 수식까지 합쳐서, 첫 셀을 뺀 나머지가 엉뚱한
+  셀을 검사하게 됩니다. compat은 이런 규칙을 셀마다 따로 저장합니다. Excel은 시트 하나에서 규칙을 65,534개까지
+  읽으며, 저장하기 전의 시트에도 그보다 많이 넣을 수 없습니다. 셀이 아주 많다면
+  `ws.dataValidations.add('B2:B20000', rule)`처럼 범위를 한 번에 지정하세요.
 
 ### CSV {#csv}
 

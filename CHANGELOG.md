@@ -3,6 +3,16 @@
 Changes that can break code written for an earlier version, from 0.3.0 on. Everything else
 is on the [Releases page](https://github.com/xcelljs/xcelljs/releases).
 
+## Unreleased
+
+- **The same data validation on cells side by side is written as one rule** over the range,
+  where it was one for each cell. What each cell checks is the same, but a file read back
+  has fewer entries in `ws.dataValidations`, each over more cells. A rule with a relative
+  reference in a formula, and one read from a file, is written as before.
+- **The types need TypeScript 5.7 or later.** `write`, `toCsv`, `writeCsvBytes` and compat's
+  `writeBuffer` say `Uint8Array<ArrayBuffer>`, which `new Blob([bytes])` takes without an
+  assertion.
+
 ## 0.3.0
 
 - **Reading a CSV refuses a quote that is not closed properly.** It throws an `XcellError`
