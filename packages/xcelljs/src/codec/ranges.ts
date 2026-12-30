@@ -30,10 +30,12 @@ const ANCHOR_FREE = new RegExp(
     /^-?(\d+\.?\d*|\.\d+)(E[+-]?\d+)?$/.source, // a number
     /^"([^"]|"")*"$/.source, // a literal list
     // An absolute cell or range, perhaps on another sheet.
-    /^(('([^']|'')+'|[^\s!'"(),]+)!)?\$[A-Z]{1,3}\$\d+(:\$[A-Z]{1,3}\$\d+)?$/
+    // A sheet name without quotes holds no operator: `G2>Data!$B$2` reads
+    // G2, and `A1:Data!$B$2` starts at A1.
+    /^(('([^']|'')+'|(\[\d+\])?[\p{L}\p{M}\p{N}_.\\?]+)!)?\$[A-Z]{1,3}\$\d+(:\$[A-Z]{1,3}\$\d+)?$/u
       .source,
   ].join('|'),
-  'i',
+  'iu',
 );
 
 /**

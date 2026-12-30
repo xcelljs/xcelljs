@@ -253,6 +253,41 @@ describe('Validations', () => {
   });
 });
 
+describe('a rule over many ranges', () => {
+  const many = (count: number) => {
+    const table = new Validations(undefined, ns);
+    const ranges = Array.from({ length: count }, (_, i) => r(`A${i * 2 + 1}`));
+    table.add(ranges, rule);
+    return table;
+  };
+
+  it('keeps the rest in order when some are cut', () => {
+    const table = new Validations(undefined, ns);
+    table.add([r('A1:A3'), r('C1'), r('B1:B9'), r('D1:D2')], rule);
+    expect(table.remove(r('A2:C2'))).toBe(true);
+    expect(table.list()[0]!.ranges).toEqual([
+      'A1',
+      'A3',
+      'C1',
+      'B1',
+      'B3:B9',
+      'D1:D2',
+    ]);
+    expect(table.at(2, 2)).toBeUndefined();
+    expect(table.at(3, 2)).toBe(rule);
+  });
+
+  it('loses them all at once fast', () => {
+    const table = many(100_000);
+    const start = cpuMillis();
+    expect(table.remove(r('A1:A200000'))).toBe(true);
+    expect(table.size).toBe(0);
+    // CPU milliseconds (`cpuMillis`). Looking each of them up in the list
+    // is 100,000 × 50,000 comparisons.
+    expect(cpuMillis() - start).toBeLessThan(2000);
+  });
+});
+
 describe('what is written for rules on cells side by side', () => {
   const written = (table: Validations) => {
     const { xml, count } = table.body(Scope.of(ns));
@@ -283,18 +318,36 @@ describe('what is written for rules on cells side by side', () => {
         expect(back.at(row, col)).toEqual(table.at(row, col));
   });
 
-  it('is an element each where a formula counts from its cell', () => {
-    for (const formula1 of ['A2>0', '$A2', 'A$2', 'A:A', 'S!B7']) {
+  it('is an element each where a formula may count from its cell', () => {
+    for (const formula1 of [
+      'A2>0',
+      '$A2',
+      'A$2',
+      'A:A',
+      'S!B7',
+      // What reads A1 here is not all told by its own reference, and a name
+      // may be written to count from the cell using it.
+      'SUM(A1:EndCell)>0',
+      'SUM(S!A1:S!$A$5)>0',
+      'A1:S!$A$5',
+      'G2>S!$B$7',
+      'Choices',
+      'TODAY()',
+    ]) {
       const table = new Validations(undefined, ns);
       for (const cell of ['B2', 'B3'])
         table.add([r(cell)], { ...rule, type: 'custom', formula1 });
       expect(over(written(table)), formula1).toEqual(['B2', 'B3']);
     }
-    for (const formula1 of ['$A$2:$A$9', 'Choices', 'TODAY()', 'S!$B$7']) {
+    for (const formula1 of ['$A$2:$A$9', '"a,b"', '10', 'S!$B$7']) {
       const table = new Validations(undefined, ns);
       for (const cell of ['B2', 'B3'])
         table.add([r(cell)], { ...rule, type: 'custom', formula1 });
-      expect(over(written(table)), formula1).toEqual(['B2:B3']);
+      const back = written(table);
+      expect(over(back), formula1).toEqual(['B2:B3']);
+      // Any cell can be taken out of it, as it could before.
+      expect(back.remove(r('B2'))).toBe(true);
+      expect(over(back), formula1).toEqual(['B3']);
     }
   });
 
@@ -368,7 +421,15 @@ describe('relative formulas', () => {
       }),
     );
     expect(table.remove(r('A1:G1'))).toBe(true);
-    for (const relative of ['A1', '$A1', 'H1:H9', 'TODAY()', 'Sheet!A1'])
+    for (const relative of [
+      'A1',
+      '$A1',
+      'H1:H9',
+      'TODAY()',
+      'Sheet!A1',
+      'G2>Data!$B$2',
+      'A1:Data!$B$2',
+    ])
       expect(() => {
         const t = new Validations(undefined, ns);
         t.add([r('A1:A9')], { ...rule, formula1: relative, formula2: '1' });

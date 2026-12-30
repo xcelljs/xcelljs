@@ -185,10 +185,11 @@ a formula with a parenthesis, a bracket or a quote left open.
   decides nothing.
 - **The same data validation on cells side by side is written as one rule** over the
   range, as in ExcelJS. ExcelJS does so with a formula such as `ISNUMBER(A7)` too, and
-  every cell but the first then checks another cell than you said. Compat writes a rule
-  for each cell there. Excel reads 65,534 rules in a sheet, and a sheet holds no more
-  before it is written either: over very many cells, give the range at once with
-  `ws.dataValidations.add('B2:B20000', rule)`.
+  every cell but the first then checks another cell than you said. Compat joins rules only
+  where each formula is a number, a literal list or an absolute reference (`$A$1:$A$9`),
+  and writes one for each cell otherwise, for a name or a function too. Excel reads
+  65,534 rules in a sheet, and a sheet holds no more before it is written either: over
+  very many cells, give the range at once with `ws.dataValidations.add('B2:B20000', rule)`.
 
 ### CSV
 

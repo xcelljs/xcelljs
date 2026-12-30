@@ -411,18 +411,20 @@ export class Validations {
     // Only the ranges that were hit leave the index and come back cut: a
     // rule with a cell taken out of it many times over has many.
     const affected = [...hits].map(([item, cut]) => {
-      const entries = [...item.entries];
-      const rest = [...item.ranges]; // in step with the entries
+      const entries: Entry[] = [];
       const pieces: Entry[] = [];
-      for (const entry of cut) {
-        const at = entries.indexOf(entry);
-        const left = subtract(entry.range, range);
-        const put = left.map((r) => ({ range: r, item }));
-        entries.splice(at, 1, ...put);
-        rest.splice(at, 1, ...left);
-        pieces.push(...put);
+      for (const entry of item.entries) {
+        if (!cut.has(entry)) {
+          entries.push(entry);
+          continue;
+        }
+        for (const left of subtract(entry.range, range)) {
+          const piece = { range: left, item };
+          entries.push(piece);
+          pieces.push(piece);
+        }
       }
-      return { item, entries, pieces, rest };
+      return { item, entries, pieces, rest: entries.map((e) => e.range) };
     });
     try {
       const emptied = affected.filter(({ rest }) => rest.length === 0).length;
@@ -802,8 +804,10 @@ export class Validations {
    * than {@link MAX_VALIDATIONS}.
    *
    * Only where nothing changes for any cell. A relative reference counts
-   * from the corner of a rule's ranges, so a rule holding one stays as it
-   * is, and so does an element read from the file.
+   * from the corner of a rule's ranges, so a rule that may hold one stays
+   * as it is. What {@link remove} goes by decides, so that a cell can be
+   * taken out of what is written here once it is read back. An element
+   * read from the file stays as it is too.
    */
   private joined(): Map<Item, readonly CellRange[] | undefined> {
     const alike = new Map<string, Item[]>();
@@ -816,7 +820,8 @@ export class Validations {
     }
     const joined = new Map<Item, readonly CellRange[] | undefined>();
     for (const items of alike.values()) {
-      if (items.length === 1 || !sameAnywhere(items[0]!.rule!)) continue;
+      const { formula1, formula2 } = items[0]!.rule!;
+      if (items.length === 1 || !anchorFree([formula1, formula2])) continue;
       const corners = new Map<string, Item>();
       for (const item of items) {
         const [range] = item.ranges;
@@ -865,14 +870,6 @@ function rewrite(
     (copy ? withoutUid(tag, origin.revisionIds) : tag) + formulas.slice(end),
     ranges,
   );
-}
-
-/** Whether a rule's formulas read the same cells wherever the rule is. */
-function sameAnywhere(rule: ValidationRule): boolean {
-  return FORMULAS.every((name) => {
-    const formula = rule[name];
-    return formula === undefined || wrapFormula(formula, 1, 1) === formula;
-  });
 }
 
 /** `{ [name]: value }` when the value is defined, else nothing. */

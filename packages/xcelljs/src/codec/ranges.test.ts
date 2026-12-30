@@ -59,6 +59,21 @@ describe('sqref helpers', () => {
   it('judges anchors', () => {
     expect(anchorFree(['1', undefined, '$A$1'])).toBe(true);
     expect(anchorFree(['A1'])).toBe(false);
+    for (const absolute of [
+      'Data!$A$1',
+      '한글_1.x!$A$1:$B$2',
+      "'a b'!$A$1",
+      '[1]Data!$A$1',
+    ])
+      expect(anchorFree([absolute]), absolute).toBe(true);
+    // The sheet name ends at the operator, and what is before it counts.
+    for (const relative of [
+      'G2>Data!$B$2',
+      'A1:Data!$B$2',
+      'A1&Data!$B$2',
+      '-A1+Data!$B$2',
+    ])
+      expect(anchorFree([relative]), relative).toBe(false);
     expect(sameAnchor([r('A1:B9')], [r('A1:B4'), r('A6:B9')])).toBe(true);
     expect(sameAnchor([r('A1:B9')], [r('A2:B9')])).toBe(false);
     // Only the corner of all the ranges counts, not which range comes first.

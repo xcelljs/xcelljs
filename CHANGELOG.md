@@ -7,8 +7,12 @@ is on the [Releases page](https://github.com/xcelljs/xcelljs/releases).
 
 - **The same data validation on cells side by side is written as one rule** over the range,
   where it was one for each cell. What each cell checks is the same, but a file read back
-  has fewer entries in `ws.dataValidations`, each over more cells. A rule with a relative
-  reference in a formula, and one read from a file, is written as before.
+  has fewer entries in `ws.dataValidations`, each over more cells. Only rules whose formulas
+  are numbers, literal lists or absolute references are joined; any other, and one read
+  from a file, is written as before.
+- **Taking a cell out of a rule such as `G2>Data!$B$2` is refused** where it would move the
+  cell the rule counts from, as it was for `G2>$B$2`. Up to 0.3.0 the cells left went on to
+  check another cell than before. This is so for conditional formats too.
 - **The types need TypeScript 5.7 or later.** `write`, `toCsv`, `writeCsvBytes` and compat's
   `writeBuffer` say `Uint8Array<ArrayBuffer>`, which `new Blob([bytes])` takes without an
   assertion.
