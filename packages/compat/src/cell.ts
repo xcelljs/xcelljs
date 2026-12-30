@@ -575,9 +575,8 @@ export class Cell {
 
   /** Every cell that shows this one's format object, or just this one. */
   private block(): CoreCell[] {
-    const reached = new Set<string>();
-    this.sheet.sharedWith(this.core.row, this.core.col, reached);
-    return [...this.sheet.cellsAt(reached)];
+    const shared = this.sheet.sharedWith(this.core.row, this.core.col);
+    return shared === undefined ? [this.core] : [...this.sheet.cellsAt(shared)];
   }
 
   /**

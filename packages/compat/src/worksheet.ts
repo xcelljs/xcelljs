@@ -1805,13 +1805,14 @@ export class Worksheet {
   }
 
   /**
-   * @internal Every cell one part written into this one reaches: the cells
-   * it shares a format object with, or itself alone.
+   * @internal The cells this one shares a format object with, itself among
+   * them, which one part written into it reaches. `undefined` for a cell
+   * that shares with none, which is every cell of a sheet with no merges.
    */
-  sharedWith(row: number, col: number, into: Set<string>): void {
-    const group = this.shares.get(at(row, col));
-    if (group === undefined) into.add(at(row, col));
-    else for (const key of group.cells) into.add(key);
+  sharedWith(row: number, col: number): ReadonlySet<string> | undefined {
+    return this.shares.size === 0
+      ? undefined
+      : this.shares.get(at(row, col))?.cells;
   }
 
   /** @internal The cells these keys stand for. */
