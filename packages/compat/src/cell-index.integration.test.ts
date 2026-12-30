@@ -20,8 +20,8 @@ function sheet(): Worksheet {
 function answers(ws: Worksheet): unknown {
   const rows: unknown[] = [];
   ws.eachRow((row, number) => {
-    const cells: number[] = [];
-    row.eachCell((_cell, col) => cells.push(col));
+    const cells: unknown[] = [];
+    row.eachCell((cell, col) => cells.push([col, cell.value]));
     rows.push([number, row.cellCount, row.actualCellCount, cells]);
   });
   return {
@@ -41,6 +41,14 @@ function answers(ws: Worksheet): unknown {
 function readAgain(ws: Worksheet): unknown {
   (ws as unknown as { forget(): void }).forget();
   return answers(ws);
+}
+
+/** How many rows hold a value, counted on the sheet itself. */
+function readRows(ws: Worksheet): number {
+  const rows = new Set<number>();
+  for (const cell of ws.core.cells())
+    if (cell.value.kind !== 'empty') rows.add(cell.row);
+  return rows.size;
 }
 
 /** The same numbers on every run (mulberry32). */
@@ -179,6 +187,35 @@ describe('what a sheet keeps about its cells', () => {
       expect(ws.addRow([123]).number).toBe(6);
       expect(ws.getCell('A3').value).toEqual({ sharedFormula: 'A2' });
     }
+  });
+
+  it('counts what is written before a row is emptied', () => {
+    // A fill, and a write through the core, each with a splice right after:
+    // emptying the row is a write of its own, and is not to hide the other.
+    for (const write of [
+      (ws: Worksheet) => ws.fillFormula('B2:D4', 'A1'),
+      (ws: Worksheet) => (ws.core.cell('D4').value = 1),
+    ]) {
+      const ws = sheet();
+      ws.getCell('A1').value = 1;
+      expect([ws.rowCount, ws.columnCount]).toEqual([1, 1]);
+      write(ws);
+      ws.spliceRows(6, 1, [1]);
+      expect([ws.columnCount, ws.getRow(4).cellCount]).toEqual([4, 4]);
+      expect(ws.actualRowCount).toBe(readRows(ws));
+    }
+  });
+
+  it('counts no cell for the format its column shows already', () => {
+    const ws = sheet();
+    ws.getCell('A1').value = 1;
+    ws.getColumn(2).font = { bold: true };
+    expect(ws.getRow(1).cellCount).toBe(1);
+    ws.getCell('B1').font = { bold: true };
+    expect(ws.core.hasCell(1, 2)).toBe(false);
+    expect(ws.getRow(1).cellCount).toBe(1);
+    ws.getCell('B1').font = { italic: true };
+    expect(ws.getRow(1).cellCount).toBe(2);
   });
 
   it('lets go of the last row when its last cell is emptied', () => {
