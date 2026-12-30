@@ -181,6 +181,17 @@ describe('what a sheet keeps about its cells', () => {
           spliceColumns: () => ws.spliceColumns(col, 1, [1, null, 3]),
           insert: () => ws.insertRow(row, [null, step]),
           copy: () => ws.duplicateRow(row, 1, next(2) === 0),
+          link: () =>
+            (ws.getCell(at).value = { text: 'x', hyperlink: 'https://a.b/' }),
+          cellMerge: () =>
+            ws.getCell(row + next(2), col + 1).merge(ws.getCell(at)),
+          height: () => (ws.getRow(row).height = next(2) ? 20 : undefined),
+          rowHidden: () => (ws.getRow(row).hidden = next(2) === 0),
+          width: () => (ws.getColumn(col).width = next(2) ? 20 : undefined),
+          columnHidden: () => (ws.getColumn(col).hidden = next(2) === 0),
+          columns: () => (ws.columns = [{ header: 'h', width: 9 }, {}]),
+          coreColumn: () =>
+            (ws.core.column(col).width = next(2) ? 20 : undefined),
           core: () => (ws.core.cell(at).value = next(2) ? step : null),
           coreStyle: () =>
             (ws.core.cell(at).style = { numberFormat: `0"${step}"` }),
