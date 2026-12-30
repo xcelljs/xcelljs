@@ -380,7 +380,9 @@ export class Cell {
       throw error;
     }
     this.own(owned);
-    this.sheet.cellWritten(this.core.row, this.core.col, false);
+    // Every cell the group was written over, not only this one: what the
+    // sheet keeps of where its cells are would go on without the others.
+    for (const [row, col] of reach) this.sheet.cellWritten(row, col, false);
   }
 
   /**

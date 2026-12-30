@@ -281,6 +281,11 @@ interface CellIndex {
    * formats has a `cellCount` and no values (4.4.0 measured, 2026-12-06).
    */
   readonly reach: Map<number, number>;
+  /**
+   * The rows whose {@link reach} is to be worked out again when asked for,
+   * as the cell at their end went. While there are any, `extent` is unset.
+   */
+  readonly shrunk: Set<number>;
   /** The furthest of {@link reach}, worked out when asked for. */
   extent: Extent | undefined;
   /** The rows in order with their columns, worked out when asked for. */
@@ -754,7 +759,13 @@ export class Worksheet {
           reach.set(r, Math.max(reach.get(r) ?? 0, merged.right));
         }
       }
-      this.cells = { rows, reach, extent: undefined, order: undefined };
+      this.cells = {
+        rows,
+        reach,
+        shrunk: new Set(),
+        extent: undefined,
+        order: undefined,
+      };
     }
     return this.cells;
   }
@@ -763,6 +774,7 @@ export class Worksheet {
   private get extent(): Extent {
     const index = this.cellIndex;
     if (index.extent === undefined) {
+      for (const row of index.shrunk) this.measure(index, row);
       let maxColumn = 0;
       // ExcelJS walks the rows holding a value and takes the widest, so a
       // row of nothing but formats is not in this, however far it reaches
@@ -777,8 +789,23 @@ export class Worksheet {
     return index.extent;
   }
 
+  /**
+   * Works out again how far a row's cells reach. What is left in it may be
+   * a cell the sheet stores or one a merge covers, and the columns kept
+   * for the row have the second kind.
+   */
+  private measure(index: CellIndex, row: number): void {
+    let far = 0;
+    for (const col of this.core.rowCells(row)) far = Math.max(far, col);
+    for (const col of index.rows.get(row) ?? []) far = Math.max(far, col);
+    if (far === 0) index.reach.delete(row);
+    else index.reach.set(row, far);
+    index.shrunk.delete(row);
+  }
+
   /** Says that the cells of a row now reach this column, or further. */
   private reached(index: CellIndex, row: number, column: number): void {
+    if (index.shrunk.has(row)) return; // measured when it is asked for
     const reach = Math.max(index.reach.get(row) ?? 0, column);
     index.reach.set(row, reach);
     if (index.extent !== undefined)
@@ -893,6 +920,7 @@ export class Worksheet {
           value === undefined ? undefined : toCoreValue(value),
         ),
       );
+      for (const [row, col] of reach) this.cellWritten(row, col, false);
     } catch (error) {
       this.restoreCells(before);
       throw error;
@@ -962,13 +990,9 @@ export class Worksheet {
       return;
     }
     if (index.reach.get(row) !== column) return;
-    // The end of the row went. What is left may be a cell the sheet
-    // stores or one a merge covers, and `columns` has the second kind.
-    let far = 0;
-    for (const col of this.core.rowCells(row)) far = Math.max(far, col);
-    for (const col of index.rows.get(row) ?? []) far = Math.max(far, col);
-    if (far === 0) index.reach.delete(row);
-    else index.reach.set(row, far);
+    // The end of the row went. How far the rest reaches is worked out when
+    // it is asked for: a row emptied from its end loses it every time.
+    index.shrunk.add(row);
     index.extent = undefined;
   }
 
@@ -981,7 +1005,8 @@ export class Worksheet {
   cellStyled(row: number, column: number): void {
     this.known = this.core.edits;
     const index = this.cells;
-    if (index === undefined) return;
+    // A cell given the format its row or column already shows is not stored.
+    if (index === undefined || !this.core.hasCell(row, column)) return;
     // Only ever further out: the sheet goes on storing a cell whose
     // format is taken off again, as ExcelJS goes on holding one whose
     // `font` is set to `null` (4.4.0 measured, 2026-12-06). Taking a
@@ -1691,6 +1716,7 @@ export class Worksheet {
    * which a file says and a splice must not leave behind.
    */
   clearRowStyle(row: number): void {
+    this.fresh(); // before this write counts as the only one there was
     this.core.row(row).clearStyle();
     this.layoutWritten(row, 0, true);
   }
@@ -1911,7 +1937,9 @@ export class Worksheet {
 
   /** @internal How far the cells of one row reach; 0 where none does. */
   rowReach(row: number): number {
-    return this.cellIndex.reach.get(row) ?? 0;
+    const index = this.cellIndex;
+    if (index.shrunk.has(row)) this.measure(index, row);
+    return index.reach.get(row) ?? 0;
   }
 
   /**

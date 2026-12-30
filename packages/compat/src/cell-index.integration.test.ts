@@ -3,6 +3,7 @@
  * with what is written. These tests hold what is kept against what a walk
  * of the whole sheet says, and hold the cost of keeping it down.
  */
+import type { Table } from './table';
 import type { Worksheet } from './worksheet';
 
 import { PassThrough } from 'node:stream';
@@ -82,6 +83,104 @@ describe('what a sheet keeps about its cells', () => {
     }
   });
 
+  it('is that after writes that reach many cells, with nothing read between', () => {
+    const cellOf = (row: number, col: number) => 'ABCDEFGH'[col - 1]! + row;
+    for (let seed = 1; seed <= 300; seed++) {
+      const next = numbers(seed);
+      const ws = sheet();
+      ws.getRow(8); // as far as the rows below go
+      const done: string[] = [];
+      for (let step = 0; step < 25; step++) {
+        const row = next(6) + 1;
+        const col = next(5) + 1;
+        const at = cellOf(row, col);
+        const box = `${at}:${cellOf(row + next(3), col + next(3))}`;
+        const writes: Record<string, () => void> = {
+          value: () => (ws.getCell(at).value = step),
+          null: () => (ws.getCell(at).value = null),
+          again: () => (ws.getCell(at).value = null),
+          font: () => (ws.getCell(at).font = { bold: true }),
+          style: () => (ws.getCell(at).style = { numFmt: '0.0' }),
+          rowFont: () => (ws.getRow(row).font = { bold: true }),
+          columnFont: () => (ws.getColumn(col).font = { bold: true }),
+          values: () => (ws.getRow(row).values = [step, null, 'x', null]),
+          shared: () =>
+            (ws.getCell(at).value = {
+              formula: 'H1',
+              shareType: 'shared',
+              ref: box,
+            }),
+          joins: () =>
+            (ws.getCell(at).value = { sharedFormula: cellOf(1, next(5) + 1) }),
+          fill: () => ws.fillFormula(box, 'H1', [1, 2]),
+          array: () => ws.fillFormula(box, 'H1', [1, 2], 'array'),
+          merge: () => ws.mergeCells(box),
+          unmerge: () => ws.unMergeCells(box),
+          table: () =>
+            ws.addTable({
+              name: `T${step}`,
+              ref: at,
+              headerRow: true,
+              totalsRow: next(2) === 0,
+              columns: [{ name: 'a' }, { name: 'b' }],
+              rows: [
+                [1, null],
+                [null, 2],
+              ],
+            }),
+          tableRow: () => {
+            const [table] = ws.getTables() as unknown as Table[];
+            if (next(2)) table?.addRow([step, null]);
+            else table?.removeRows(0, 1);
+            table?.commit();
+          },
+          splice: () => ws.spliceRows(row, next(2), ...(next(2) ? [[1]] : [])),
+          spliceColumns: () => ws.spliceColumns(col, 1, [1, null, 3]),
+          insert: () => ws.insertRow(row, [null, step]),
+          copy: () => ws.duplicateRow(row, 1, next(2) === 0),
+          core: () => (ws.core.cell(at).value = next(2) ? step : null),
+          coreStyle: () =>
+            (ws.core.cell(at).style = { numberFormat: `0"${step}"` }),
+          coreClear: () => ws.core.cell(at).clear(),
+          coreRow: () => (ws.core.row(row).height = next(2) ? 20 : undefined),
+          coreMerge: () => ws.core.merge(box),
+        };
+        const names = Object.keys(writes);
+        const name = names[next(names.length)]!;
+        try {
+          writes[name]!();
+          done.push(`${name}@${box}`);
+        } catch {
+          done.push(`(${name}@${box})`); // refused, and nothing is written
+        }
+        if (next(3) > 0) continue;
+        ws.getRow(8); // a splice takes back how far rows were handed out
+        const kept = answers(ws);
+        expect(kept, `${seed}: ${done.join(' ')}`).toEqual(readAgain(ws));
+      }
+    }
+  });
+
+  it('counts every cell a shared formula is written over', () => {
+    for (const write of [
+      (ws: Worksheet) => (ws.getCell('B1').value = null),
+      (ws: Worksheet) => (ws.getRow(1).font = { bold: true }),
+      (ws: Worksheet) => (ws.getCell('B1').font = { bold: true }),
+    ]) {
+      const ws = sheet();
+      ws.addRow([1, 2, 3]);
+      ws.getCell('A2').value = {
+        formula: 'C1',
+        shareType: 'shared',
+        ref: 'A2:A5',
+      };
+      write(ws);
+      expect(ws.rowCount).toBe(5);
+      expect(ws.addRow([123]).number).toBe(6);
+      expect(ws.getCell('A3').value).toEqual({ sharedFormula: 'A2' });
+    }
+  });
+
   it('lets go of the last row when its last cell is emptied', () => {
     const ws = sheet();
     ws.core.cell('A1').value = 1;
@@ -118,6 +217,18 @@ describe('the cost of a null', () => {
       ws.addRow([row, null, 'a', null, null]);
     expect(ws.rowCount).toBe(10_000);
     expect(cpuMillis() - start).toBeLessThan(3000);
+  });
+
+  it('is that of its cell when a wide row is emptied from its end', () => {
+    const ws = sheet();
+    ws.addRow(Array<number>(16_000).fill(1));
+    expect(ws.columnCount).toBe(16_000);
+    const start = cpuMillis();
+    for (let col = 16_000; col > 1; col--) ws.getCell(1, col).value = null;
+    expect([ws.columnCount, ws.getRow(1).cellCount]).toEqual([1, 1]);
+    // CPU milliseconds (`cpuMillis`). Going through what is left of the row
+    // for each cell is 16,000 × 8,000 of them.
+    expect(cpuMillis() - start).toBeLessThan(1000);
   });
 
   it('is that of its cell when rows are written over', () => {
