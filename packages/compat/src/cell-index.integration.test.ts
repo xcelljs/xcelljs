@@ -28,6 +28,8 @@ function answers(ws: Worksheet): unknown {
     columnCount: ws.columnCount,
     actualColumnCount: ws.actualColumnCount,
     columns: ws.columns.length,
+    held: ws.findRows(1, 8)?.map((row) => row?.number),
+    covered: [1, 2, 3, 4, 5, 6, 7, 8].map((row) => ws.coveredColumns(row)),
     reach: [1, 2, 3, 4, 5, 6, 7, 8].map((row) => ws.getRow(row).cellCount),
     rows,
   };
@@ -87,6 +89,21 @@ describe('what a sheet keeps about its cells', () => {
     // Through the cell alone: `getCell` would count the row as handed out.
     ws.findCell('C4')!.value = null;
     expect([ws.rowCount, ws.columnCount, ws.actualRowCount]).toEqual([1, 1, 1]);
+  });
+});
+
+describe('the cost of a merge', () => {
+  it('does not grow with the merges there are', () => {
+    const ws = sheet();
+    const start = cpuMillis();
+    for (let row = 1; row <= 10_000; row++) {
+      ws.addRow([row, 'a', 'b']);
+      ws.mergeCells(row, 2, row, 3);
+    }
+    expect([ws.rowCount, ws.columnCount]).toEqual([10_000, 3]);
+    // CPU milliseconds (`cpuMillis`). Reading every merge again for each
+    // row is 10,000 × 10,000 of them.
+    expect(cpuMillis() - start).toBeLessThan(3000);
   });
 });
 

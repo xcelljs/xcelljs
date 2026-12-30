@@ -1282,7 +1282,14 @@ export class Worksheet {
     );
     const ref = formatRange(range);
     this.core.merge(ref);
-    this.spans = undefined;
+    // One more merge is all that changes, and `addRow` asks how far they
+    // reach: reading every one of them again would make a sheet that
+    // merges cells on each row it adds read them once for each.
+    if (this.spans !== undefined) {
+      this.spans.ranges.push(range);
+      this.spans.bottom = Math.max(this.spans.bottom, range.bottom);
+      delete this.spans.covered;
+    }
     try {
       const master = this.core.cell(range.top, range.left);
       this.materialize(master);
