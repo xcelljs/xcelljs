@@ -72,7 +72,7 @@ export interface Xlsx {
    * which ExcelJS will do quite happily, and somebody who means to
    * keep such a file needs a way to say so.
    */
-  writeBuffer(options?: WriteOptions): Promise<Uint8Array>;
+  writeBuffer(options?: WriteOptions): Promise<Uint8Array<ArrayBuffer>>;
   /**
    * The same into a stream — a Node `Writable`, a server's response —
    * which is ended, as ExcelJS ends it. The promise is kept once the
@@ -105,7 +105,7 @@ export interface Csv {
    * `sheetName` or `sheetId` names, as ExcelJS writes one sheet too.
    * ExcelJS gives a Node `Buffer`; compat gives a `Uint8Array`.
    */
-  writeBuffer(options?: CsvWriteOptionsLike): Promise<Uint8Array>;
+  writeBuffer(options?: CsvWriteOptionsLike): Promise<Uint8Array<ArrayBuffer>>;
   /** The same into a stream, as {@link Xlsx.write} writes to one. */
   write(stream: WritableLike, options?: CsvWriteOptionsLike): Promise<void>;
   /** The same into a file, as {@link Xlsx.writeFile} writes one. */
@@ -524,7 +524,9 @@ export class Workbook {
       this.viewsWere = windows;
       return this;
     },
-    writeBuffer: async (options?: WriteOptions): Promise<Uint8Array> => {
+    writeBuffer: async (
+      options?: WriteOptions,
+    ): Promise<Uint8Array<ArrayBuffer>> => {
       this.notTheFile('writing the file');
       return this.document.write(options);
     },
@@ -586,7 +588,9 @@ export class Workbook {
       }
       return sheet;
     },
-    writeBuffer: async (options?: CsvWriteOptionsLike): Promise<Uint8Array> => {
+    writeBuffer: async (
+      options?: CsvWriteOptionsLike,
+    ): Promise<Uint8Array<ArrayBuffer>> => {
       this.notTheFile('writing the file');
       const writing = writeOptions(options);
       const { sheetName, sheetId } = writing;

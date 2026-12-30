@@ -287,7 +287,7 @@ function defaultDelimiter(encoding: CsvWriteEncoding | undefined): string {
 export function writeCsvBytes(
   rows: Iterable<readonly CellValue[] | number>,
   options: CsvWriteOptions = {},
-): Uint8Array {
+): Uint8Array<ArrayBuffer> {
   return encodeCsv(
     writeCsvText(rows, options),
     options.encoding ?? 'utf-8',

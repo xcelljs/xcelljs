@@ -337,7 +337,7 @@ export class OpcPackage {
   }
 
   /** Serializes the package to ZIP bytes. */
-  async write(options: OpcWriteOptions = {}): Promise<Uint8Array> {
+  async write(options: OpcWriteOptions = {}): Promise<Uint8Array<ArrayBuffer>> {
     const stream = await this.writeStream(options);
     return collectStream(stream);
   }

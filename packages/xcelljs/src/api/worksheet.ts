@@ -302,7 +302,7 @@ export class Worksheet {
    * The sheet's used range as the bytes of a CSV file: {@link toCsvText}
    * encoded, with a byte-order mark unless told otherwise.
    */
-  toCsv(options: CsvWriteOptions = {}): Uint8Array {
+  toCsv(options: CsvWriteOptions = {}): Uint8Array<ArrayBuffer> {
     return writeCsvBytes(this.valueRows(), options);
   }
 

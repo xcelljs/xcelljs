@@ -160,7 +160,7 @@ export async function roundTrip(
 
 export interface Variant {
   readonly suffix: VariantName;
-  build(input: ZipInput): Promise<Uint8Array>;
+  build(input: ZipInput): Promise<Uint8Array<ArrayBuffer>>;
 }
 
 /** The files to open in Excel; `Words.variants` says what each one is. */

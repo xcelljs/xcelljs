@@ -238,7 +238,7 @@ export function encodeCsv(
   text: string,
   encoding: CsvWriteEncoding,
   bom?: boolean,
-): Uint8Array {
+): Uint8Array<ArrayBuffer> {
   const label = normalizeEncoding(encoding);
   if (!WRITABLE.has(label))
     throw new XcellError(
