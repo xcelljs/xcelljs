@@ -19,6 +19,7 @@ import {
 import { outline } from './outline';
 import { fillSlot, slotOf } from './ranges';
 import { isRevisionNamespace } from './scope';
+import { sparklineEdits, sparklinesRest } from './sparklines';
 import { editTag } from './tag';
 import { quoteSheetName } from './workbook';
 
@@ -275,8 +276,10 @@ export function copyRefusal(text: string, sheet: string): string | undefined {
       return 'it relates to other parts (embedded objects, ActiveX controls, …), which copying cannot carry yet';
     if (local === 'extLst') {
       const { open, close } = element.node;
+      // What its sparklines read names the copy already, whose name may
+      // hold the sheet's (`Data (2)`).
       const inside = decodeReferences(
-        text.slice(open.start, close.end),
+        sparklinesRest(text.slice(open.start, close.end), element.bindings),
       ).toLowerCase();
       if (inside.includes(key) || inside.includes(key.replace(/'/g, "''")))
         return 'its extensions (extLst) name the sheet, which copying would not rewrite';
@@ -338,6 +341,21 @@ export function copiedSheetText(
         ),
       );
       continue;
+    }
+    // What its sparklines read names the copy, as its formulas do.
+    if (local === 'extLst') {
+      const { open, close } = node;
+      edits.push(
+        ...sparklineEdits(
+          text.slice(open.start, close.end),
+          element.bindings,
+          rename,
+        ).map((edit) => ({
+          ...edit,
+          start: edit.start + open.start,
+          end: edit.end + open.start,
+        })),
+      );
     }
     // The copy's tables, notes and drawing are its own (added once it is
     // there), under a new <tableParts>, <legacyDrawing> and <drawing>: what

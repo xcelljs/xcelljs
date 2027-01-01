@@ -143,6 +143,8 @@ It works as in Excel. These follow an insert or a delete:
 - **conditional formats**, the Excel 2010 rules (`x14`) of `<extLst>` included, split
   in place where their cells come to read different things. `removeConditionalFormat`
   takes the Excel 2010 rules with it as well;
+- **sparklines**, with what they read and their dates. One left reading nothing stays,
+  empty;
 - **charts** reading the sheet, with the points they had cached. One left reading
   nothing says `#REF!`;
 - **pivot tables**: the range the cache reads, and a pivot on the sheet with its page
@@ -154,7 +156,8 @@ It works as in Excel. These follow an insert or a delete:
 
 What cannot follow makes the edit throw, naming it, and nothing changes:
 
-- sparklines and other Excel 2010 parts of `<extLst>`;
+- slicers, Excel 2010 data validations and other parts of `<extLst>` xcelljs does not
+  model;
 - a conditional format that would split while the sheet holds Excel 2010 rules (Excel
   declines that too), or whose cells or thresholds hold markup xcelljs does not model;
 - an edit cutting through a pivot table (Excel refuses it too) or through several
@@ -173,6 +176,7 @@ What cannot follow makes the edit throw, naming it, and nothing changes:
   priority;
 - pictures, shapes, groups and form controls drawn over any of the copied rows or
   columns, each one whole even if only a part of it is over them;
+- sparklines drawn in them, in a group of their own;
 - a whole table, as a new one named as Excel names it (`Sales3`); part of a table, as
   plain cells.
 
@@ -204,6 +208,7 @@ The copy takes:
 - pictures, shapes and groups, which share their images with the original;
 - charts, reading from the copy, and pivot tables, reading the same cache as the
   original;
+- sparklines, reading from the copy where they read the sheet itself;
 - form controls, linked to the cells of the copy;
 - the sheet's own defined names, the print area included, and a copy of each workbook
   name that refers to the sheet.

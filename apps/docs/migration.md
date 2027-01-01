@@ -162,8 +162,8 @@ a formula with a parenthesis, a bracket or a quote left open.
 
 - **Formulas follow.** Inserting, removing or splicing rows and columns moves what
   points at them, as Excel does: formulas, merges, data validation, conditional
-  formats, notes, hyperlinks, tables, pictures and defined names. ExcelJS moves the
-  cells only, and a formula then reads the wrong one. If your code corrects formulas
+  formats, notes, hyperlinks, tables, pictures, sparklines and defined names. ExcelJS
+  moves the cells only, and a formula then reads the wrong one. If your code corrects formulas
   after a splice, take that out.
 - **Renaming a sheet renames it in formulas**, and removing one leaves `#REF!`, as
   in Excel. ExcelJS leaves them pointing at a sheet that is not there.

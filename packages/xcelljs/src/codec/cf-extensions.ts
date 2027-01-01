@@ -35,8 +35,9 @@ import { editTag } from './tag';
  */
 export const MAX_PRIORITY = 2147483647;
 
-const NS_X14 = 'http://schemas.microsoft.com/office/spreadsheetml/2009/9/main';
-const NS_XM = 'http://schemas.microsoft.com/office/excel/2006/main';
+export const NS_X14 =
+  'http://schemas.microsoft.com/office/spreadsheetml/2009/9/main';
+export const NS_XM = 'http://schemas.microsoft.com/office/excel/2006/main';
 
 /** Excel's revision namespaces, which carry the ids it gives its own elements. */
 const REVISION =
@@ -994,14 +995,22 @@ export function shrinkCfExtensions(
 const CF_EXT = '{78c0d931-6437-407d-a8ee-f0aad7539e65}';
 
 /**
- * The `<extLst>` with every wrapper its last conditional format left empty
+ * The `<extLst>` with every wrapper its last conditional format (or
+ * whatever else `kept` names the wrapper and the `<ext>` of) left empty
  * removed, down to the `<extLst>` itself (`''`). A wrapper holding
  * anything else, or carrying an attribute of its own, is kept all the same
  * (as in {@link shiftSqrefs}): Excel removes it, but preserving what
  * xcelljs does not model comes first.
  */
-function prune(markup: string, bindings: ReadonlyMap<string, string>): string {
-  // One pass empties the `<x14:conditionalFormattings>`, the next its
+export function prune(
+  markup: string,
+  bindings: ReadonlyMap<string, string>,
+  kept: { readonly local: string; readonly uri: string } = {
+    local: 'conditionalFormattings',
+    uri: CF_EXT,
+  },
+): string {
+  // One pass empties the `<x14:conditionalFormattings>` (say), the next its
   // `<ext>`, the last the `<extLst>` itself; each one takes something out,
   // so there is always a last.
   for (;;) {
@@ -1013,13 +1022,13 @@ function prune(markup: string, bindings: ReadonlyMap<string, string>): string {
       const groups = children(ext);
       if (groups.length === 0) {
         const uri = getAttribute(ext.node.attributes, 'uri');
-        if (uri?.toLowerCase() === CF_EXT && bare(ext, ['uri']))
+        if (uri?.toLowerCase() === kept.uri && bare(ext, ['uri']))
           edits.push(removal(ext));
         continue;
       }
       for (const group of groups)
         if (
-          localIn(group, NS_X14) === 'conditionalFormattings' &&
+          localIn(group, NS_X14) === kept.local &&
           group.node.children.length === 0 &&
           bare(group)
         )
@@ -1031,7 +1040,7 @@ function prune(markup: string, bindings: ReadonlyMap<string, string>): string {
 }
 
 /** The edit taking an element out. */
-function removal(element: Located): Edit {
+export function removal(element: Located): Edit {
   const { node } = element;
   return { start: node.open.start, end: node.close.end, text: '' };
 }

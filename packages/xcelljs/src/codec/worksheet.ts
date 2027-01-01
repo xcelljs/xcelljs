@@ -109,6 +109,16 @@ import {
   renameSheetReferences,
 } from './sheet-copy';
 import { readAutoFilter } from './sheet-settings';
+import {
+  copySparklines,
+  dropSparklineSheet,
+  shiftSparklines,
+  sparklineEdits,
+  sparklineFormulas,
+  sparklinesMeet,
+  sparklinesRefusal,
+  sparklinesRest,
+} from './sparklines';
 import { copySqrefs, shiftSqrefs, sqrefsRefusal } from './sqrefs';
 import { setAttribute } from './styles';
 import {
@@ -1129,7 +1139,7 @@ export class WorksheetPart {
       if (local !== undefined && FOLLOWS_ROWS.has(local)) continue;
       if (local === 'extLst') {
         // Excel 2010 rules, sparklines and slicers keep their ranges here.
-        const ext = cfExtensionsRest(this.section('extLst')!, this.ns.bindings);
+        const ext = this.extensionsRest();
         if (/sqref|<[\w.-]*:?f>|sparkline|slicer/i.test(ext))
           blockers.push('extensions (Excel 2010 rules, sparklines, slicers)');
         continue;
@@ -1397,6 +1407,17 @@ export class WorksheetPart {
     const { validations, formats } = this.ruleModels();
     for (const formula of validations?.formulas() ?? []) yield formula;
     for (const formula of formats?.formulas() ?? []) yield formula;
+    const ext = this.section('extLst');
+    if (ext) yield* sparklineFormulas(ext, this.ns.bindings);
+  }
+
+  /** The `<extLst>` without what xcelljs moves of it, or `''`. */
+  private extensionsRest(): string {
+    const ext = sparklinesRest(
+      this.section('extLst') ?? '<extLst/>',
+      this.ns.bindings,
+    );
+    return ext && cfExtensionsRest(ext, this.ns.bindings);
   }
 
   /** Formula texts on this sheet, for checking an edit before making it. */
@@ -1409,17 +1430,14 @@ export class WorksheetPart {
 
   /**
    * Whether the parts of this sheet's `<extLst>` that xcelljs only keeps
-   * (`x14` data validations, sparklines, anything unknown) mention a sheet
-   * by name: their formulas would have to follow its rows, and nothing
-   * moves them. The Excel 2010 conditional formats are not among them any
-   * more: theirs follow (see {@link shiftRules}).
+   * (`x14` data validations, anything unknown) mention a sheet by name:
+   * their formulas would have to follow its rows, and nothing moves them.
+   * The Excel 2010 conditional formats and the sparklines are not among
+   * them: theirs follow (see {@link shiftRules}).
    */
   extensionsMention(name: string): boolean {
-    const section = this.section('extLst');
-    if (!section) return false;
-    // The conditional formats xcelljs moves read what they like: their
-    // formulas follow an edit on the sheet they name (see {@link shiftRules}).
-    const ext = cfExtensionsRest(section, this.ns.bindings);
+    const ext = this.extensionsRest();
+    if (!ext) return false;
     const key = name.toLowerCase();
     const quoted = key.replace(/'/g, "''");
     const { text } = readMentions(ext);
@@ -1433,14 +1451,17 @@ export class WorksheetPart {
 
   /**
    * Whether anything in this sheet's `<extLst>` names a sheet — the
-   * Excel 2010 conditional formats included, which no rename rewrites.
+   * Excel 2010 conditional formats included, which no rename rewrites;
+   * the sparklines are left out, which one does.
    */
   extensionsName(name: string): boolean {
     const section = this.section('extLst');
     if (!section) return false;
     const key = name.toLowerCase();
     const quoted = key.replace(/'/g, "''");
-    const { text } = readMentions(section);
+    const rest = sparklinesRest(section, this.ns.bindings);
+    if (!rest) return false;
+    const { text } = readMentions(rest);
     return text.includes(`${key}!`) || text.includes(`'${quoted}'!`);
   }
 
@@ -1528,6 +1549,9 @@ export class WorksheetPart {
     const { validations, formats } = this.ruleModels();
     validations?.mapFormulas(drop);
     formats?.mapFormulas(drop);
+    this.editExtensions((ext) =>
+      dropSparklineSheet(ext, this.ns.bindings, from),
+    );
   }
 
   /**
@@ -1562,11 +1586,22 @@ export class WorksheetPart {
     const { validations, formats } = this.ruleModels();
     validations?.mapFormulas(rename);
     formats?.mapFormulas(rename);
+    this.editExtensions((ext) =>
+      splice(ext, sparklineEdits(ext, this.ns.bindings, rename)),
+    );
     // Where a link points inside the workbook is rewritten where the
     // element stands: a link over a range is one element, and what it
     // says besides its place stays with it.
     this.hyperlinks.mapLocations(rename);
     this.pictureLinks?.mapInternalLinks(rename);
+  }
+
+  /** Rewrites the `<extLst>` where there is one; left as it is, it stays as written. */
+  private editExtensions(edit: (ext: string) => string): void {
+    const ext = this.section('extLst');
+    if (!ext) return;
+    const changed = edit(ext);
+    if (changed !== ext) this.replaceSection('extLst', changed);
   }
 
   /**
@@ -1612,6 +1647,7 @@ export class WorksheetPart {
       validations?.checkShift(edit, scope) ??
       formats?.checkShift(edit, scope) ??
       this.checkCfExtensions(edit, scope) ??
+      this.checkSparklines(edit, scope) ??
       tables?.planShift(edit, scope).reason
     );
   }
@@ -1796,7 +1832,13 @@ export class WorksheetPart {
     // What a sheet keeps in its `<extLst>` — Excel 2010 rules, sparklines,
     // x14 data validations — is moved only by row and column edits, and
     // one of any sheet may read these cells.
-    if (this.hasCfExtensions() || this.extensionsMention(scope.sheet))
+    const ext = this.section('extLst');
+    if (
+      this.hasCfExtensions() ||
+      this.extensionsMention(scope.sheet) ||
+      (ext &&
+        sparklinesMeet(ext, this.ns.bindings, scope.sheet, block, scope.own))
+    )
       return `a sheet holds an extension (an Excel 2010 rule, a sparkline), which cannot follow the cells it would move (${where})`;
     // A data table says which cells it reads in attributes of its own.
     if (scope.own && this.hasDataTable)
@@ -2065,6 +2107,9 @@ export class WorksheetPart {
           this.conditionalFormats.takePriority(),
         ),
       );
+    this.editExtensions((rest) =>
+      shiftSparklines(rest, edit, scope, this.ns.bindings),
+    );
     // New table columns' header cells hold their names.
     for (const { row, col, name } of tables?.shift(edit, scope) ?? [])
       this.setCell(row, col, { kind: 'string', value: name });
@@ -2089,6 +2134,15 @@ export class WorksheetPart {
         this.conditionalFormats.priorityAhead,
       )
     );
+  }
+
+  /** Says why the sparklines cannot follow a row or column edit, or `undefined`. */
+  private checkSparklines(
+    edit: AxisEdit,
+    scope: ShiftScope,
+  ): string | undefined {
+    const ext = this.section('extLst');
+    return ext && sparklinesRefusal(ext, edit, scope, this.ns.bindings);
   }
 
   /** The rule models the sheet has: read already, or present in the file. */
@@ -2619,6 +2673,16 @@ export class WorksheetPart {
       validations?.checkAround(insert, first, last, scope) ??
       formats?.checkAround(insert, first, last, scope);
     if (grown) return grown;
+    // A sparkline is copied from where the insert leaves it, so that is
+    // where it is read.
+    const ext = this.section('extLst');
+    const drawn = refusalOf(() => {
+      if (!ext) return;
+      const { bindings } = this.ns;
+      const moved = shiftSparklines(ext, insert, scope, bindings);
+      copySparklines(moved, taken, dRow, dCol, bindings);
+    });
+    if (drawn) return drawn;
     const tables =
       this.tableSet ?? (has('tableParts') ? this.tables : undefined);
     const inside = (range: CellRange) => {
@@ -2998,6 +3062,9 @@ export class WorksheetPart {
         'extLst',
         copyCfExtensions(this.section('extLst')!, extensions, this.ns.bindings),
       );
+    this.editExtensions((ext) =>
+      copySparklines(ext, source, dRow, dCol, this.ns.bindings),
+    );
     // The drawing and notes were read by checkCopy when the sheet has any.
     this.drawingSet?.copy(axis, first, first + count - 1, d);
     const notes = this.noteSet;
