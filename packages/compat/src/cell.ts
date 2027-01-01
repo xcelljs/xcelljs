@@ -3,7 +3,7 @@ import type { ExcelDate } from '@xcelljs/core';
 import type { StyleInput } from '@xcelljs/core';
 
 import type { CompatFont } from './font';
-import type { CompatNote, CompatNoteRead } from './note';
+import type { CompatNote, CompatNoteObject, CompatNoteRead } from './note';
 import type {
   CompatAlignment,
   CompatBorders,
@@ -15,6 +15,7 @@ import type { CompatDataValidation } from './validation';
 import type {
   CompatCellValue,
   CompatFormulaValue,
+  CompatRichTextValue,
   CompatSharedFormulaValue,
 } from './value';
 import type { FormulaTypeValue, ValueTypeValue } from './value-type';
@@ -24,6 +25,7 @@ import type { Worksheet } from './worksheet';
 import { XcellError, columnName, parseRange } from '@xcelljs/core';
 
 import { type CompatCellModel, modelOf, writeCellModel } from './cell-model';
+import { Place, type Writable } from './live';
 import { LiveStyle, type PartName, patchOf } from './live-style';
 import { fromCoreNote, toCoreNote } from './note';
 import { definePending } from './pending';
@@ -226,15 +228,35 @@ export class Cell {
   get value(): CompatCellValue {
     const link = this.master.core.hyperlink;
     const target = this.linkTarget;
-    if (target === undefined)
-      return fromCoreValue(this.master.core.value, (index) =>
-        this.sheet.sharedAnchor(index),
-      );
+    if (target === undefined) {
+      const value = this.master.plainValue;
+      if (!isRichText(value)) return value;
+      const { master } = this;
+      return (master.rich ??= new Place<CompatRichTextValue>({
+        mark: () => this.marked(master.plainValue),
+        write: (changed) => master.putValue(changed),
+        name: () => `the value of ${this.address}`,
+      })).give(() => value);
+    }
     return {
       text: this.master.core.text,
       hyperlink: target,
       ...(link?.tooltip === undefined ? {} : { tooltip: link.tooltip }),
     };
+  }
+
+  private rich: Place<CompatRichTextValue> | undefined;
+
+  /** What the cell itself holds, without a link. */
+  private get plainValue(): CompatCellValue {
+    return fromCoreValue(this.core.value, (index) =>
+      this.sheet.sharedAnchor(index),
+    );
+  }
+
+  /** What a {@link Home} compares: this, and where the cells are. */
+  private marked(held: unknown): string {
+    return `${this.sheet.core.moves} ${JSON.stringify(held)}`;
   }
 
   /**
@@ -267,12 +289,14 @@ export class Cell {
   }
 
   set value(value: CompatCellValue) {
+    const { master } = this;
+    master.putValue(value);
+    master.rich?.assigned(value);
+  }
+
+  /** Writes a value to this cell, which no merge covers. */
+  private putValue(value: CompatCellValue): void {
     this.sheet.stillHere(this.core.row);
-    const master = this.master;
-    if (master !== this) {
-      master.value = value;
-      return;
-    }
     // The two values that write a shared formula group reach further
     // than this cell — the anchor's `ref` grows, the cells a `ref` names
     // are written — so they are written together or not at all.
@@ -655,14 +679,24 @@ export class Cell {
    * ExcelJS puts a rule on the cell it is given, merge or no merge: a
    * covered cell keeps its own (4.4.0 measured, 2026-11-26).
    */
-  get dataValidation(): CompatDataValidation | undefined {
+  get dataValidation(): Writable<CompatDataValidation> | undefined {
     const rule = this.core.dataValidation;
-    return rule === undefined
-      ? undefined
-      : fromCoreValidation(rule, this.sheet.dateSystem);
+    if (rule === undefined) return undefined;
+    return (this.rule ??= new Place<Writable<CompatDataValidation>>({
+      mark: () => this.marked(this.core.dataValidation),
+      write: (changed) => this.putValidation(changed),
+      name: () => `the data validation of ${this.address}`,
+    })).give(() => fromCoreValidation(rule, this.sheet.dateSystem));
   }
 
+  private rule: Place<Writable<CompatDataValidation>> | undefined;
+
   set dataValidation(rule: CompatDataValidation | null | undefined) {
+    this.putValidation(rule);
+    this.rule?.assigned(rule);
+  }
+
+  private putValidation(rule: CompatDataValidation | null | undefined): void {
     this.sheet.stillHere(this.core.row);
     const core = this.sheet.core;
     if (rule === null || rule === undefined) {
@@ -670,7 +704,8 @@ export class Cell {
       return;
     }
     const converted = toCoreValidation(rule);
-    const already = this.dataValidation;
+    const held = this.core.dataValidation;
+    const already = held && fromCoreValidation(held, this.sheet.dateSystem);
     // A rule read from the sheet and put straight back changes nothing,
     // and must change nothing in the file either: a rule laid over a
     // range counts its relative references from the range's top-left
@@ -690,11 +725,23 @@ export class Cell {
    * empty box behind (apps/docs/migration.md).
    */
   get note(): CompatNoteRead | undefined {
-    const note = this.core.note;
-    return note && fromCoreNote(note);
+    const note = this.core.note && fromCoreNote(this.core.note);
+    if (typeof note !== 'object') return note;
+    return (this.box ??= new Place<Writable<CompatNoteObject>>({
+      mark: () => this.marked(this.core.note),
+      write: (changed) => this.putNote(changed),
+      name: () => `the note of ${this.address}`,
+    })).give(() => note);
   }
 
+  private box: Place<Writable<CompatNoteObject>> | undefined;
+
   set note(note: CompatNote | undefined) {
+    this.putNote(note);
+    this.box?.assigned(note);
+  }
+
+  private putNote(note: CompatNote | undefined): void {
     this.sheet.stillHere(this.core.row);
     this.core.note = note === undefined ? undefined : toCoreNote(note);
   }
@@ -820,4 +867,8 @@ function isoOf(date: ExcelDate): string {
     `T${pad(date.hour)}:${pad(date.minute)}:${pad(date.second)}` +
     `.${pad(date.millisecond, 3)}Z`
   );
+}
+
+function isRichText(value: CompatCellValue): value is CompatRichTextValue {
+  return typeof value === 'object' && value !== null && 'richText' in value;
 }

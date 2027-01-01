@@ -257,15 +257,6 @@ describe('the windows a workbook opens in', () => {
     expect(wb.views).toEqual([]);
   });
 
-  it('is frozen, so pushing on it says so', () => {
-    const wb = new Workbook();
-    wb.views = [{ activeTab: 0 }];
-    // The reading is frozen, and its type says so too, so this one is
-    // turned down where it is written, not only where it is run.
-    // @ts-expect-error the windows are read-only
-    expect(() => wb.views!.push({ activeTab: 1 })).toThrow(TypeError);
-  });
-
   it('asks a window what it says once', () => {
     const wb = new Workbook();
     let reads = 0;

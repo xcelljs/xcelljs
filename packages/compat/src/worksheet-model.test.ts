@@ -289,8 +289,6 @@ describe('ws.model', () => {
     const model = ws.model;
     expect(Object.keys(model.dataValidations)).toEqual(['A1']);
     expect(model.dataValidations).toBe(model.dataValidations);
-    // The sheet's own answer is a fresh map each time, as ExcelJS's is.
-    expect(ws.dataValidations.model).not.toBe(model.dataValidations);
   });
 
   it('counts no row as reached on a sheet carrying a table', () => {

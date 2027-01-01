@@ -63,8 +63,18 @@ cell that looks alike; code that copies a style first to get around that can sta
 cells of a [merged block](#cells-and-styles) do share theirs. `structuredClone` does not
 take what you read; `JSON.parse(JSON.stringify(cell.font))` copies it.
 
-Notes, views and conditional formats that you read are frozen. Changing a part in place
-throws a `TypeError` in a module; assign the whole instead.
+Notes, rich text, data validations, views and filters change in place too, and each
+change is written at once, so one the sheet cannot hold is refused on the line that
+makes it. Three differences:
+
+- **An object you read goes stale** once the same place is changed through another
+  handle: changing it then throws. Read it again. An object you **assigned** is copied,
+  so changing it afterwards does nothing.
+- **A conditional format** can be added to or taken out of `ws.conditionalFormattings`.
+  Changing one that stands before others is refused, since its rules would rank after
+  them.
+- **A `Date` read from a cell** is a copy: after `cell.value.setHours(0)`, assign it back.
+  Pictures and the models of tables and workbooks are frozen.
 
 **Identity.** `ws.getCell('A1') === ws.getCell('A1')` is false: a cell or a row is a
 handle on a place, made each time. Both handles always show the same thing. Compare

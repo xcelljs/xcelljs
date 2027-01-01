@@ -215,19 +215,6 @@ describe('a note on a cell', () => {
     });
   });
 
-  it('gives a copy, not the note the sheet holds', () => {
-    // ExcelJS hands back what it holds, so `note.margins = {…}` — the
-    // README's own "Cell Comments Margins" snippet — reaches the file
-    // there (measured 4.4.0, 2026-11-27). Compat cannot carry the box,
-    // and a change that did nothing in silence would be worse.
-    const ws = new Workbook().addWorksheet('S');
-    ws.getCell('A1').note = { texts: [{ font: { bold: true }, text: 'x' }] };
-    const read = ws.getCell('A1').note as { margins?: unknown };
-    expect(() => {
-      read.margins = { insetmode: 'custom', inset: [0.25, 0.25, 0.35, 0.35] };
-    }).toThrow(TypeError);
-  });
-
   it('keeps the author the file names', async () => {
     // ExcelJS writes `Author` over every note it saves; compat leaves the
     // author alone, here through a note the core put an author on.

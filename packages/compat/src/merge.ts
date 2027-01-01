@@ -17,15 +17,12 @@ import {
 export type RangeArgs = readonly unknown[];
 
 /** A cell as ExcelJS names one in a filter: `'A1'` or `{row, column}`. */
-export type FilterCorner =
-  string | { readonly row: number; readonly column: number };
+export type FilterCorner = string | { row: number; column: number };
 
 /**
- * A filtered range, as ExcelJS takes one. What a sheet gives back is
- * frozen, so the fields are read-only: a change has to be assigned.
+ * A filtered range, as ExcelJS takes one.
  */
-export type AutoFilter =
-  string | { readonly from: FilterCorner; readonly to: FilterCorner };
+export type AutoFilter = string | { from: FilterCorner; to: FilterCorner };
 
 /** The rectangle a filtered range names; nothing else is one. */
 export function toFilterRange(filter: AutoFilter): CellRange {

@@ -37,6 +37,7 @@ import {
 import { pathToWrite } from './files';
 import { toCoreColor } from './font';
 import { deepFreeze } from './frozen';
+import { type Writable, plainCopy } from './live';
 import { asBuffer } from './node-buffer';
 import { Outlet } from './outlet';
 import { definePending } from './pending';
@@ -403,7 +404,12 @@ export class WorkbookWriter {
    * a sheet has already named cannot be taken away.
    */
   get views(): readonly DeepReadonly<BookViewLike>[] | undefined {
-    return this.buffer.views;
+    // A reading: the writer has to be told of a change, which `views = …`
+    // does and one made inside the array would not.
+    return (
+      this.buffer.views &&
+      deepFreeze(plainCopy(this.buffer.views) as BookViewLike[])
+    );
   }
 
   set views(views: readonly BookViewLike[]) {
@@ -608,7 +614,7 @@ export class WorksheetWriter {
 
   // ===== what the sheet says ahead of its rows ============================
 
-  get views(): DeepReadonly<ViewModel>[] {
+  get views(): Writable<ViewModel>[] {
     return this.buffer.views;
   }
 

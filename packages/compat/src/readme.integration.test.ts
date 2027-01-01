@@ -899,19 +899,16 @@ describe('README: Cell Comments', () => {
     expect(ws.getCell('B1').note).toEqual({ texts, ...box });
   });
 
-  it('refuses the Cell Comments Margins snippet rather than ignore it', () => {
-    // README: `ws.getCell('B1').note.margins = {insetmode: 'custom', …}`.
-    // ExcelJS hands back the note it holds, so that reaches the file
-    // there (measured 4.4.0, 2026-11-27). compat gives a copy, frozen, so
-    // this says so instead of doing nothing (apps/docs/migration.md).
+  it('runs the Cell Comments Margins snippet', () => {
     const ws = new ExcelJS.Workbook().addWorksheet('S');
     ws.getCell('B1').note = { texts: [{ font: { bold: true }, text: 'x' }] };
-    expect(() => {
-      (ws.getCell('B1').note as { margins?: unknown }).margins = {
-        insetmode: 'custom',
-        inset: [0.25, 0.25, 0.35, 0.35],
-      };
-    }).toThrow(TypeError);
+    (ws.getCell('B1').note as { margins?: unknown }).margins = {
+      insetmode: 'custom',
+      inset: [0.25, 0.25, 0.35, 0.35],
+    };
+    expect(ws.getCell('B1').note).toMatchObject({
+      margins: { insetmode: 'custom', inset: [0.25, 0.25, 0.35, 0.35] },
+    });
   });
 });
 

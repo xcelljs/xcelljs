@@ -219,34 +219,6 @@ describe('the note compat reads out of the core', () => {
     expect(fromCoreNote(core('one', [{ text: 'one' }]))).toBe('one');
   });
 
-  it('gives a copy, frozen all the way down', () => {
-    // ExcelJS's own getter hands back the note it holds, so the README's
-    // `note.margins = {…}` reaches the file there (measured 4.4.0,
-    // 2026-11-27). Here it must not look as though it did.
-    const read = fromCoreNote(core('x', [{ text: 'x', font: { bold: true } }]));
-    if (typeof read === 'string') throw new Error('a note with a font');
-    expect(() => {
-      // @ts-expect-error the same, at run time
-      read.margins = { insetmode: 'custom' };
-    }).toThrow(TypeError);
-    expect(() => {
-      // @ts-expect-error the type says so too: `tsc` turns this down
-      read.texts = [];
-    }).toThrow(TypeError);
-    const inner = read as unknown as {
-      texts: { text: string; font: { bold: boolean } }[];
-    };
-    expect(() => {
-      inner.texts[0]!.text = 'other';
-    }).toThrow(TypeError);
-    expect(() => {
-      inner.texts[0]!.font.bold = false;
-    }).toThrow(TypeError);
-    expect(() =>
-      inner.texts.push({ text: 'more', font: { bold: true } }),
-    ).toThrow(TypeError);
-  });
-
   it('gives the runs when there is more than the text', () => {
     expect(
       fromCoreNote(

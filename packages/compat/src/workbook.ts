@@ -4,7 +4,6 @@ import type { WriteOptions } from '@xcelljs/core';
 
 import type { CsvInput, CsvReadOptionsLike, CsvWriteOptionsLike } from './csv';
 import type { DefinedNameRanges } from './defined-names';
-import type { DeepReadonly } from './frozen';
 import type { HeldImage, ImageLike, MediaModel } from './image';
 import type { ReaderInput } from './input';
 import type { WritableLike } from './outlet';
@@ -20,9 +19,10 @@ import { Cell } from './cell';
 import { csvBytes, csvFields, csvOf, readOptions, writeOptions } from './csv';
 import { DefinedNames } from './defined-names';
 import { readPath, writePath } from './files';
-import { deepFreeze, lazy } from './frozen';
+import { lazy } from './frozen';
 import { extensionOf, nameOfPart, planImage } from './image';
 import { bytesOf } from './input';
+import { Place, type Writable } from './live';
 import { asBuffer } from './node-buffer';
 import { Outlet } from './outlet';
 import { definePending } from './pending';
@@ -718,11 +718,9 @@ export class Workbook {
    * says, and nothing at all (`undefined`) where the file names no window
    * — which is what ExcelJS answers there too (measured 4.4.0, 2026-12-01).
    *
-   * The array is frozen, as a sheet's views are: `wb.views.push(…)`
-   * reaches the file in ExcelJS, and here it would only grow a copy
-   * nobody reads.
+   * Changing the array, or a window in it, changes the workbook.
    */
-  get views(): readonly DeepReadonly<BookViewLike>[] | undefined {
+  get views(): Writable<BookViewLike>[] | undefined {
     // What the core says wins, as it does for the properties: the array
     // handed over is only given back while the core still says what it
     // said then, so a window changed through `wb.xcelljs` is not hidden
@@ -733,14 +731,21 @@ export class Workbook {
       : core.length === 0
         ? undefined
         : core.map(fromCoreBookView);
-    return held === undefined
-      ? undefined
-      : (deepFreeze(
-          held.map((view) => ({ ...view })),
-        ) as DeepReadonly<BookViewLike>[]);
+    return held && this.windows.give(() => held);
   }
 
+  private readonly windows = new Place<Writable<BookViewLike>[]>({
+    mark: () => JSON.stringify(this.document.views),
+    write: (changed) => this.putViews(changed),
+    name: () => 'the views of the workbook',
+  });
+
   set views(views: readonly BookViewLike[]) {
+    this.putViews(views);
+    this.windows.assigned(views);
+  }
+
+  private putViews(views: readonly BookViewLike[]): void {
     const held = this.document.views;
     // Read it all before anything changes, every window only once: a
     // window the core turns down leaves the workbook opening as it did,
@@ -774,6 +779,7 @@ export class Workbook {
       );
     const next = Math.max(0, ...this.document.sheets.map((s) => s.id)) + 1;
     const sheet = this.wrap(this.document.addSheet(name ?? `sheet${next}`));
+    sheet.unsaidViews = JSON.stringify(sheet.core.views);
     // Both or neither: a page setup the core turns down leaves the new
     // sheet printing as a new sheet does. The sheet itself stays, since
     // the core cannot remove one yet — ExcelJS keeps it too.

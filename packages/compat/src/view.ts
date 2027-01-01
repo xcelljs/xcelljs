@@ -132,6 +132,11 @@ export function fromCoreView(view: SheetView): ViewModel {
   };
 }
 
+/** The first cell below and right of a freeze. */
+function pastFreeze(x: number, y: number): string {
+  return `${columnName(x + 1)}${y + 1}`;
+}
+
 /**
  * One ExcelJS view as the core takes it. `held` is the view the sheet has
  * at that place: what ExcelJS's shape cannot say — the tab being picked,
@@ -186,7 +191,17 @@ export function toCoreView(
   // view's own is nothing it can say; the file keeps it.
   const scrolled =
     held?.topLeftCell === undefined ? {} : { topLeftCell: held.topLeftCell };
-  if (given.state === 'frozen')
+  if (given.state === 'frozen') {
+    const was = held?.pane;
+    // A view read from the sheet names the first cell past its freeze.
+    // Where the freeze has moved since, that is not a place it was
+    // scrolled to, and would show rows of the freeze twice.
+    const told =
+      was !== undefined &&
+      (was.x !== x || was.y !== y) &&
+      given.topLeftCell === pastFreeze(was.x, was.y)
+        ? undefined
+        : given.topLeftCell;
     return {
       ...common,
       ...scrolled,
@@ -196,12 +211,13 @@ export function toCoreView(
         y,
         // ExcelJS names the first cell below and right of the freeze
         // when nothing else is named.
-        topLeftCell: given.topLeftCell ?? `${columnName(x + 1)}${y + 1}`,
+        topLeftCell: told ?? pastFreeze(x, y),
         // Its own rule, which leaves a freeze with no columns at the
         // bottom left (measured 4.4.0, 2026-11-30).
         active: x && y ? 'bottomRight' : x ? 'topRight' : 'bottomLeft',
       },
     };
+  }
   if (given.state === 'split')
     return {
       ...common,

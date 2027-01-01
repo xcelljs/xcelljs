@@ -21,7 +21,7 @@ import type {
 import type { CompatColor } from './font';
 import type { DeepReadonly } from './frozen';
 import type { ImageModel, ImageRangeLike, SheetMetrics } from './image';
-import type { AutoFilter, FilterCorner, RangeArgs } from './merge';
+import type { AutoFilter, RangeArgs } from './merge';
 import type {
   HeaderFooterLike,
   PageSetupHandle,
@@ -73,8 +73,8 @@ import {
 } from './conditional-format';
 import { DataValidations } from './data-validations';
 import { DefinedNames } from './defined-names';
-import { deepFreeze } from './frozen';
 import { fromCoreImage, listedImage, planPlacement } from './image';
+import { Place, type Writable, plainCopy } from './live';
 import { isSingle, toFilterRange, toRange } from './merge';
 import { CompatHeaderFooter, CompatPageSetup } from './page-setup';
 import { definePending } from './pending';
@@ -151,10 +151,6 @@ function linkOf(value: CompatCellValue): boolean {
 /** A cell's place, as the share groups key it. */
 function at(row: number, col: number): string {
   return `${row}:${col}`;
-}
-
-function freezeCorner(corner: FilterCorner): FilterCorner {
-  return typeof corner === 'string' ? corner : Object.freeze({ ...corner });
 }
 
 /**
@@ -1274,29 +1270,36 @@ export class Worksheet {
   get autoFilter(): AutoFilter | undefined {
     const ref = this.core.autoFilter;
     if (ref === undefined) return undefined;
-    return this.filter !== undefined &&
-      formatRange(toFilterRange(this.filter)) === ref
-      ? this.filter
-      : ref;
+    const { filter } = this;
+    if (filter === undefined || formatRange(toFilterRange(filter)) !== ref)
+      return ref;
+    return typeof filter === 'string'
+      ? filter
+      : this.filters.give(() => filter);
   }
 
+  private readonly filters = new Place<Exclude<AutoFilter, string>>({
+    mark: () => `${this.core.moves} ${String(this.core.autoFilter)}`,
+    write: (changed) => this.putFilter(changed),
+    name: () => `the filter of "${this.name}"`,
+  });
+
   set autoFilter(filter: AutoFilter | null | undefined) {
+    this.putFilter(filter);
+    this.filters.assigned(filter);
+  }
+
+  private putFilter(filter: AutoFilter | null | undefined): void {
     if (filter === null || filter === undefined) {
       this.core.autoFilter = undefined;
       this.filter = undefined;
       return;
     }
     this.core.autoFilter = formatRange(toFilterRange(filter));
-    // A copy, frozen: ExcelJS reads its own model again when it saves, so
-    // `ws.autoFilter.to = 'E1'` reaches the file there; here it would
-    // reach a handle and be lost, so it throws (apps/docs/migration.md).
     this.filter =
       typeof filter === 'string'
         ? filter
-        : Object.freeze({
-            from: freezeCorner(filter.from),
-            to: freezeCorner(filter.to),
-          });
+        : (plainCopy({ from: filter.from, to: filter.to }) as AutoFilter);
   }
 
   // ===== merges ============================================================
@@ -4613,25 +4616,49 @@ export class Worksheet {
 
   /**
    * How the sheet is shown, one object per window the workbook opens in
-   * (`<sheetViews>`). ExcelJS hands back the array it writes from, so
-   * `views[0].zoomScale = 50` reaches the file there; here it would
-   * change a copy nobody reads, so what is given is frozen all the way
-   * down (apps/docs/migration.md).
+   * (`<sheetViews>`). Changing the array, or a view in it, changes the
+   * sheet, as in ExcelJS.
    */
-  get views(): DeepReadonly<ViewModel>[] {
-    // The array is frozen too: `ws.views.push(…)` reaches the file in
-    // ExcelJS, and here it would only grow a copy nobody reads.
-    return deepFreeze(
-      this.core.views.map((view) => fromCoreView(view)),
-    ) as DeepReadonly<ViewModel>[];
+  get views(): Writable<ViewModel>[] {
+    return this.shownViews.give(() =>
+      this.unsaidViews === JSON.stringify(this.core.views)
+        ? []
+        : this.core.views.map((view) => fromCoreView(view)),
+    );
   }
 
+  /**
+   * @internal The view a sheet made here has before one is said. ExcelJS
+   * has none in `views` then, so that `views.push({…})` is the first.
+   */
+  unsaidViews: string | undefined;
+
+  private readonly shownViews = new Place<Writable<ViewModel>[]>({
+    mark: () => JSON.stringify(this.core.views),
+    write: (changed) => {
+      this.putViews(changed);
+      // The first cell past a freeze moves with it, and is said so here.
+      this.core.views.forEach(({ pane }, at) => {
+        const view = changed[at]!;
+        if (view.topLeftCell !== undefined && pane?.topLeftCell !== undefined)
+          view.topLeftCell = pane.topLeftCell;
+      });
+    },
+    name: () => `the views of "${this.name}"`,
+  });
+
   set views(views: readonly ViewLike[]) {
+    this.putViews(views);
+    this.shownViews.assigned(views);
+  }
+
+  private putViews(views: readonly ViewLike[]): void {
     this.ahead('views');
     if (!Array.isArray(views))
       throw new XcellError('worksheet views must be an array');
     const held = this.core.views;
     this.core.views = views.map((view, at) => toCoreView(view, at, held[at]));
+    this.unsaidViews = undefined;
   }
 
   // ===== conditional formatting ===========================================
@@ -4667,13 +4694,6 @@ export class Worksheet {
       this.cfAddedOver = true;
   }
 
-  /**
-   * The sheet's conditional formatting, one entry per
-   * `<conditionalFormatting>` of the file, as ExcelJS models it. ExcelJS
-   * hands back the array it writes from, so `push` and `rules[0].style = …`
-   * reach the file there; here they would change a copy nobody reads, so
-   * what is given is frozen all the way down (apps/docs/migration.md).
-   */
   /**
    * Which 2007 conditional formatting elements the sheet held when its
    * grouping was last known to line up with ExcelJS's, so a later call
@@ -4770,15 +4790,105 @@ export class Worksheet {
     );
   }
 
-  get conditionalFormattings(): DeepReadonly<ConditionalFormattingModel[]> {
+  /**
+   * The sheet's conditional formatting, one entry per
+   * `<conditionalFormatting>` of the file, as ExcelJS models it. Changing
+   * the array changes the sheet.
+   */
+  get conditionalFormattings(): Writable<ConditionalFormattingModel>[] {
     // The places this hands out are the ones a removal is asked by, so
     // this is where the grouping it must keep matching is pinned.
     this.cfBasis ??= this.cfSignature();
+    return this.formattings.give(() => {
+      const held = this.heldFormattings();
+      this.cfTold = held.map((one) => JSON.stringify(one));
+      return held;
+    });
+  }
+
+  set conditionalFormattings(
+    formattings: readonly ConditionalFormattingLike[],
+  ) {
+    if (!Array.isArray(formattings))
+      throw new XcellError('conditional formattings must be an array');
+    // Read first, so that what is there is told apart from what is new.
+    void this.conditionalFormattings;
+    this.putFormattings(formattings);
+    this.formattings.assigned(formattings);
+  }
+
+  private heldFormattings(): DeepReadonly<ConditionalFormattingModel[]> {
     return fromCoreConditionalFormats(
       this.core.conditionalFormats,
       this.core.extendedConditionalFormats,
       this.core.extendedConditionalFormatTwins,
     );
+  }
+
+  /**
+   * What each entry of the array handed over says, in the sheet's order.
+   * Nothing where the sheet groups them another way, and the array has to
+   * be read again before it can be changed.
+   */
+  private cfTold: readonly string[] | undefined;
+
+  private readonly formattings = new Place<
+    Writable<ConditionalFormattingModel>[]
+  >({
+    mark: () =>
+      this.cfTold === undefined
+        ? Symbol('unread')
+        : JSON.stringify(this.heldFormattings()),
+    write: (changed) => this.putFormattings(changed),
+    name: () => `the conditional formatting of "${this.name}"`,
+  });
+
+  /** Takes out the entries that went, and adds the new ones at the end. */
+  private putFormattings(changed: readonly ConditionalFormattingLike[]): void {
+    const was = this.cfTold!;
+    const said = changed.map((one) => JSON.stringify(one));
+    const stay = new Set<number>();
+    was.forEach((one, at) => {
+      if (one === said[stay.size]) stay.add(at);
+    });
+    const added = changed.slice(stay.size);
+    if (stay.size < was.length && added.length > 0)
+      this.checkReplaced(was, stay, said.slice(stay.size));
+    for (const one of added) planConditionalFormatting(one);
+    if (stay.size === 0 && was.length > 0) this.removeConditionalFormatting();
+    else if (stay.size < was.length)
+      this.removeConditionalFormatting((_, at) => stay.has(at));
+    for (const one of added) this.addConditionalFormatting(one);
+    this.cfTold =
+      this.heldFormattings().length === said.length ? said : undefined;
+  }
+
+  /**
+   * Refuses to put an entry in the place of another where that would not
+   * come out as said: a new rule ranks after the ones that stay, and has
+   * nothing of the Excel 2010 half of the one it replaces. An entry that
+   * says what it said is not written again either, since that could only
+   * lose what compat does not read of it.
+   */
+  private checkReplaced(
+    was: readonly string[],
+    stay: ReadonlySet<number>,
+    added: readonly string[],
+  ): void {
+    const ranks = (kept: boolean) =>
+      was
+        .filter((_, at) => stay.has(at) === kept)
+        .flatMap((one) => (JSON.parse(one) as ConditionalFormattingModel).rules)
+        .map((rule) => rule.priority);
+    if (
+      this.core.extendedConditionalFormats.length > 0 ||
+      this.core.extendedConditionalFormatTwins.size > 0 ||
+      added.some((one) => was.includes(one)) ||
+      Math.max(0, ...ranks(true)) > Math.min(...ranks(false))
+    )
+      throw new XcellError(
+        '@xcelljs/compat cannot change a conditional formatting in place here: written again, its rules would rank after the others, or lose what Excel 2010 added to them. Take it out with `removeConditionalFormatting` and add it with `addConditionalFormatting`; see https://xcelljs.github.io/xcelljs/migration',
+      );
   }
 
   /**

@@ -149,6 +149,38 @@ export class Live<T extends object> implements ProxyHandler<object> {
   }
 }
 
+/**
+ * A place whose value is one object for as long as the place holds what
+ * was read.
+ */
+export class Place<T extends object> {
+  private held: Live<T> | undefined;
+
+  constructor(private readonly home: Home<T>) {}
+
+  /** What is there, as `read` gives it where it has to be read again. */
+  give(read: () => unknown): T {
+    if (this.held?.stands(this.home.mark())) return this.held.value;
+    const plain = plainCopy(read()) as T;
+    this.held = new Live<T>(plain, this.home, this.home.mark());
+    return this.held.value;
+  }
+
+  /** Said once the place has been assigned. */
+  assigned(given: unknown): void {
+    this.held?.replacedBy(given);
+  }
+}
+
+/** The same type with nothing read-only in it. */
+export type Writable<T> = T extends Date
+  ? T
+  : T extends readonly (infer E)[]
+    ? Writable<E>[]
+    : T extends object
+      ? { -readonly [K in keyof T]: Writable<T[K]> }
+      : T;
+
 /** Whether `part` is in the value still, and was not taken out of it. */
 function holds(value: object, part: object): boolean {
   return (

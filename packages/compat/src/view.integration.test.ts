@@ -151,19 +151,6 @@ describe('worksheet views', () => {
     );
   });
 
-  it('is a copy, frozen all the way down', () => {
-    const ws = sheet().getWorksheet('S')!;
-    ws.views = [{ state: 'frozen', ySplit: 1 }];
-    const held = ws.views;
-    expect(() => {
-      (held[0] as { zoomScale: number }).zoomScale = 50;
-    }).toThrow(TypeError);
-    // The array as well: in ExcelJS `views.push(…)` is written, and here
-    // it would only grow a copy nobody reads.
-    expect(() => held.push({ zoomScale: 50 } as never)).toThrow(TypeError);
-    expect(ws.views[0]!.zoomScale).toBe(100);
-  });
-
   it('keeps what ExcelJS’s shape cannot say', async () => {
     const held =
       '<sheetViews><sheetView tabSelected="1" workbookViewId="0" topLeftCell="B2">' +
