@@ -66,6 +66,37 @@ describe('ExcelJS values to core values', () => {
     expect(() => toCoreValue({ sharedFormula: 'A1' } as never)).toThrow(
       /does not write this value/,
     );
+    expect(() => toCoreValue({ sharedString: 3 } as never)).toThrow(
+      /does not write this value/,
+    );
+  });
+
+  it('writes any other object as its JSON, as ExcelJS does', () => {
+    // As ExcelJS 4.4.0 wrote them (2027-01-02).
+    const text = (value: unknown) => toCoreValue(value as never);
+    const string = (value: string) => ({ kind: 'string', value });
+    expect(text({ num: 7 })).toEqual(string('{"num":7}'));
+    expect(text([1, 2])).toEqual(string('[1,2]'));
+    expect(text({})).toEqual(string('{}'));
+    expect(text({ text: 'a' })).toEqual(string('{"text":"a"}'));
+    expect(text({ toJSON: () => 'z' })).toEqual(string('"z"'));
+    expect(text({ ok: 1, error: null })).toEqual(
+      string('{"ok":1,"error":null}'),
+    );
+    expect(text(new String('a'))).toEqual(string('a'));
+  });
+
+  it('refuses an object that has no JSON, or is part of a value', () => {
+    const ring: Record<string, unknown> = {};
+    ring['self'] = ring;
+    for (const value of [ring, { a: 1n }, 1n, () => 1, Symbol('a')])
+      expect(() => toCoreValue(value as never)).toThrow(/no JSON of its own/);
+    expect(() =>
+      toCoreValue({ formula: 'A1', result: { a: 1 } } as never),
+    ).toThrow(/does not write this value: {"a":1}/);
+    expect(() =>
+      toCoreValue({ text: { a: 1 }, hyperlink: 'https://e.com' } as never),
+    ).toThrow(/does not write this value: {"a":1}/);
   });
 });
 

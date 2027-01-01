@@ -90,7 +90,7 @@ import {
   tableName,
   toCoreStyleEdit,
 } from './table';
-import { isSharedFormulaValue, toCoreValue } from './value';
+import { isSharedFormulaValue, partOf } from './value';
 import { fromCoreView, toCoreView } from './view';
 import { modelOfSheet } from './worksheet-model';
 
@@ -866,7 +866,7 @@ export class Worksheet {
     this.core.shareFormula(
       anchor,
       `${columnName(column)}${row}`,
-      result === undefined ? undefined : [toCoreValue(result)],
+      result === undefined ? undefined : [partOf(result)],
     );
   }
 
@@ -941,9 +941,7 @@ export class Worksheet {
       this.core.shareFormula(
         head.address,
         formatRange(box),
-        given.map((value) =>
-          value === undefined ? undefined : toCoreValue(value),
-        ),
+        given.map((value) => (value === undefined ? undefined : partOf(value))),
       );
       for (const [row, col] of reach) this.cellWritten(row, col, false);
     } catch (error) {

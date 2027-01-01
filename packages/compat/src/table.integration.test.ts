@@ -4342,7 +4342,7 @@ describe('changing a table', () => {
 
   it('puts the cells back where the table never moved', () => {
     const { ws, table } = sheet();
-    table.addRow([5, { nope: 1 } as never]);
+    table.addRow([5, { formula: '' } as never]);
     table.removeRows(0, 1);
     // Two rows before and two after, so the table keeps its height and
     // only the cells are written — and one of them is refused.
@@ -4353,7 +4353,7 @@ describe('changing a table', () => {
 
   it('puts the table back when a value of the new row is refused', () => {
     const { ws, table } = sheet();
-    table.addRow([5, { nope: 1 } as never]);
+    table.addRow([5, { formula: '' } as never]);
     expect(() => table.commit()).toThrow();
     // The table grew before the cells were written, so it is taken back
     // to where it was and the cells it took in are as they were.

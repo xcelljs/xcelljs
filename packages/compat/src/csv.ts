@@ -22,7 +22,7 @@ import {
 import { dateReader, dateWriter } from './csv-date';
 import { isBytes, joined } from './input';
 import { refuse } from './pending';
-import { isHyperlinkValue, toCoreValue } from './value';
+import { isHyperlinkValue, partOf, toCoreValue } from './value';
 
 /**
  * What a CSV can be read from here: what ExcelJS takes, a Node stream,
@@ -501,6 +501,6 @@ function fieldOf(value: CompatCellValue): CellValue {
     value !== null &&
     ('formula' in value || 'sharedFormula' in value)
   )
-    return toCoreValue(value.result);
+    return partOf(value.result);
   return toCoreValue(value);
 }

@@ -194,3 +194,34 @@ describe('a cell’s model, through a file', () => {
     );
   });
 });
+
+describe('an object that is no value of a cell', () => {
+  it('is saved as its JSON, as in ExcelJS', async () => {
+    // As ExcelJS 4.4.0 saved them (2027-01-02).
+    const wb = new Workbook();
+    const ws = wb.addWorksheet('S');
+    const given = (value: unknown) => value as never;
+    ws.getCell('A1').value = given({ num: 7 });
+    ws.addRow(given([1, { a: 1 }, [2]]));
+    expect(ws.getCell('A1').type).toBe(ValueType.String);
+    // ExcelJS gives the object back until the file is read again.
+    expect(ws.getCell('A1').value).toBe('{"num":7}');
+    const back = (await reread(wb)).getWorksheet('S')!;
+    expect(back.getCell('A1').value).toBe('{"num":7}');
+    expect(back.getRow(2).values).toEqual([undefined, 1, '{"a":1}', '[2]']);
+    expect(
+      new TextDecoder().decode(
+        await wb.csv.writeBuffer({ formatterOptions: { writeBOM: false } }),
+      ),
+    ).toBe('"{""num"":7}"\r\n1,"{""a"":1}",[2]\r\n');
+  });
+
+  it('leaves the cell as it was where it has no JSON', () => {
+    const cell = new Workbook().addWorksheet('S').getCell('A1');
+    cell.value = 'here';
+    expect(() => {
+      cell.value = { a: 1n } as never;
+    }).toThrow(/no JSON of its own/);
+    expect(cell.value).toBe('here');
+  });
+});

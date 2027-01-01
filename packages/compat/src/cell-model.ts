@@ -12,6 +12,7 @@ import type { ValueTypeValue } from './value-type';
 import { XcellError, parseRange } from '@xcelljs/core';
 
 import { fromComment, toComment } from './note';
+import { unwritten } from './value';
 import { ValueType } from './value-type';
 
 /**
@@ -239,6 +240,10 @@ function valueWith(
   const want: Record<string, unknown> = { ...held, [key]: given };
   for (const name of Object.keys(want))
     if (want[name] === undefined) delete want[name];
+  // A part with no formula around it is no value, and is not to be taken
+  // for an object written as its JSON.
+  if (!('formula' in want || 'sharedFormula' in want || 'richText' in want))
+    throw unwritten(want);
   return want as unknown as CompatCellValue;
 }
 

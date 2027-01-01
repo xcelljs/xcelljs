@@ -124,7 +124,8 @@ The examples of the ExcelJS README run as tests in this repository.
 - `encoding` for `csv.writeFile`, unless it is UTF-8.
 - `escapeFormulas` for CSV, which only xcelljs itself has
   ([how](#csv)).
-- Values no file can hold: `NaN`, and text cut in the middle of an emoji.
+- Values no file can hold: `NaN`, and text cut in the middle of an emoji, and an
+  object with no JSON (one that holds itself or a `BigInt`).
 
 **Edits that would break the file** are refused as well, where ExcelJS writes them:
 merges that overlap, a value inside the range an array formula fills, a value in a
@@ -167,6 +168,9 @@ a formula with a parenthesis, a bracket or a quote left open.
   the workbook's default reads as `null`, whether or not the cell comes from a file.
 - **`row.font = …` reaches the cells the row has; `row.style = …` only those made
   later.** So it is in ExcelJS, for columns too.
+- **An object that is no cell value is written as its JSON**, as in ExcelJS:
+  `cell.value = { num: 7 }` saves the text `{"num":7}`. It reads as that text at once;
+  ExcelJS gives the object back until the file is read again.
 - **Formulas keep the spelling of the file** (`_xlfn.XLOOKUP`), as in ExcelJS. The
   core shows them as Excel does.
 - **The cells of a block merged with `mergeCells` share their style**, as in ExcelJS:

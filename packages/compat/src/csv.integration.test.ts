@@ -121,9 +121,9 @@ describe('reading a csv', () => {
   it('adds no sheet for a value no cell takes', async () => {
     const wb = new Workbook();
     const reading = wb.csv.read('a,b\n', {
-      map: (_, i) => (i === 1 ? { nope: 1 } : 'x'),
+      map: (_, i) => (i === 1 ? { formula: '' } : 'x'),
     });
-    await expect(reading).rejects.toThrow('does not write this value');
+    await expect(reading).rejects.toThrow('a formula cannot be empty text');
     expect(wb.worksheets).toHaveLength(0);
     expect((await wb.csv.read('a\n')).name).toBe('sheet1');
   });

@@ -84,6 +84,8 @@ export function isHyperlinkValue(
  * A `{text, hyperlink}` value is not a value of its own here — the core
  * keeps the link beside the cell — so {@link toCoreValue} takes its text and
  * the caller sets the link.
+ *
+ * Any other object is written as its JSON.
  */
 export function toCoreValue(value: CompatCellValue): CellValue {
   if (value === null || value === undefined) return { kind: 'empty' };
@@ -97,7 +99,14 @@ export function toCoreValue(value: CompatCellValue): CellValue {
     case 'boolean':
       return { kind: 'boolean', value };
   }
-  if ('error' in value) return { kind: 'error', code: value.error };
+  if (typeof value !== 'object')
+    return { kind: 'string', value: jsonOf(value) };
+  // ExcelJS's own test for a string, which one in a box passes too.
+  if ((value as unknown) instanceof String)
+    return { kind: 'string', value: String(value) };
+  // An object that says it has no error is not an error value.
+  if ('error' in value && (value.error as unknown) !== null)
+    return { kind: 'error', code: value.error };
   if ('richText' in value)
     return {
       kind: 'richText',
@@ -106,12 +115,12 @@ export function toCoreValue(value: CompatCellValue): CellValue {
         ...(run.font === undefined ? {} : { font: toCoreFont(run.font) }),
       })),
     };
-  if ('hyperlink' in value) return toCoreValue(value.text);
+  if ('hyperlink' in value) return partOf(value.text);
   if ('formula' in value) {
     if (value.formula === '')
       throw new XcellError('a formula cannot be empty text');
     const array = toArray(value);
-    const result = toCoreValue(value.result);
+    const result = partOf(value.result);
     if (result.kind === 'formula')
       throw new XcellError('a formula result cannot be another formula');
     return {
@@ -123,7 +132,55 @@ export function toCoreValue(value: CompatCellValue): CellValue {
       ...(result.kind === 'empty' ? {} : { result }),
     };
   }
-  throw new XcellError(
+  // Two more that ExcelJS has a meaning for, which reach here only where
+  // they cannot be written.
+  if ('sharedFormula' in value || 'sharedString' in value)
+    throw unwritten(value);
+  return { kind: 'string', value: jsonOf(value) };
+}
+
+/**
+ * The text of an object that is no value of ExcelJS's: its JSON, which is
+ * what ExcelJS puts in the file (4.4.0 measured, 2027-01-02).
+ */
+function jsonOf(value: unknown): string {
+  let text: string | undefined;
+  try {
+    text = JSON.stringify(value);
+  } catch {
+    // A `bigint`, or an object that holds itself.
+  }
+  if (text === undefined)
+    throw new XcellError(
+      `@xcelljs/compat does not write a value with no JSON of its own (${typeof value})`,
+    );
+  return text;
+}
+
+/**
+ * A value inside another one: a formula's result, or the text of a link.
+ * ExcelJS cannot write any other object there, so it is refused.
+ */
+export function partOf(value: CompatCellValue): CellValue {
+  if (isPlainObject(value)) throw unwritten(value);
+  return toCoreValue(value);
+}
+
+/** Whether ExcelJS would write this as JSON text. */
+function isPlainObject(value: CompatCellValue): boolean {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    !(value instanceof Date) &&
+    !VALUE_KEYS.some((key) => key in value)
+  );
+}
+
+/** The keys that make an object a value of ExcelJS's. */
+const VALUE_KEYS = ['error', 'richText', 'hyperlink', 'formula'];
+
+export function unwritten(value: unknown): XcellError {
+  return new XcellError(
     `@xcelljs/compat does not write this value: ${JSON.stringify(value)}`,
   );
 }
