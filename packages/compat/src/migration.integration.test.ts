@@ -177,9 +177,9 @@ describe('apps/docs/migration.md', () => {
   it('is right about reading and writing', async () => {
     const { wb } = sheet();
     const bytes = await wb.xlsx.writeBuffer();
-    expect(Buffer.isBuffer(bytes)).toBe(false);
+    expect(Buffer.isBuffer(bytes)).toBe(true);
     const back = new ExcelJS.Workbook();
-    await back.xlsx.read(Readable.from([Buffer.from(bytes)]));
+    await back.xlsx.read(Readable.from([bytes]));
     expect(back.worksheets[0]!.getCell('B2').value).toBe(2);
   });
 

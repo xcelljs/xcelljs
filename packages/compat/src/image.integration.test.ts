@@ -32,7 +32,7 @@ async function partOf(wb: Workbook, name: string): Promise<string | undefined> {
 }
 
 /** A 100 × 50 PNG, enough for a reader to size it. */
-const PNG = new Uint8Array([
+const PNG = Buffer.from([
   0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0x0d, 0x49, 0x48,
   0x44, 0x52, 0, 0, 0, 0x64, 0, 0, 0, 0x32, 8, 6, 0, 0, 0, 0x1f, 0x3f, 0x0e,
   0xc5, 0, 0, 0, 0x0a, 0x49, 0x44, 0x41, 0x54, 0x78, 0x9c, 0x63, 0x60, 0, 0, 0,
@@ -41,7 +41,7 @@ const PNG = new Uint8Array([
 ]);
 
 /** A 1 × 1 GIF, so a second image is a part of its own. */
-const GIF = new Uint8Array([
+const GIF = Buffer.from([
   0x47, 0x49, 0x46, 0x38, 0x39, 0x61, 1, 0, 1, 0, 0x80, 0, 0, 0xff, 0, 0, 0xff,
   0xff, 0xff, 0x21, 0xf9, 4, 1, 0, 0, 0, 0, 0x2c, 0, 0, 0, 0, 1, 0, 1, 0, 0, 2,
   2, 0x44, 1, 0, 0x3b,
@@ -58,7 +58,7 @@ function anchorOf(xml: string): string {
 
 /** The same picture a pixel narrower, so that a copy is recognisable. */
 function other(width: number): Uint8Array {
-  const bytes = new Uint8Array(PNG);
+  const bytes = Buffer.from(PNG);
   bytes[19] = width; // the low byte of the PNG's width
   return bytes;
 }
@@ -1105,7 +1105,7 @@ describe('a picture behind a streamed sheet', () => {
     const sheet = back.getWorksheet('S')!;
     expect(sheet.getCell('A1').value).toBe(42);
     expect(sheet.getBackgroundImageId()).toBe(0);
-    expect(await sheet.core.backgroundImageData()).toEqual(PNG);
+    expect(await sheet.core.backgroundImageData()).toEqual(new Uint8Array(PNG));
   });
 
   it('writes one part however many sheets show it', async () => {

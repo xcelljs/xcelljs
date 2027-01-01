@@ -367,7 +367,7 @@ describe('writing a csv', () => {
 
   it('writes nothing for a workbook with no sheets', async () => {
     // What ExcelJS gives, to the byte (measured 4.4.0, 2026-11-27).
-    expect(await new Workbook().csv.writeBuffer()).toEqual(new Uint8Array());
+    expect(await new Workbook().csv.writeBuffer()).toEqual(Buffer.alloc(0));
   });
 
   it('writes the rows as Excel reads them back', async () => {

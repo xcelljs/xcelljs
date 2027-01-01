@@ -301,7 +301,7 @@ ws.columns = [
   { header: 'Name', key: 'name' },
 ];
 ws.addRow({ id: 1, name: 'Jo' });
-const bytes = await wb.xlsx.writeBuffer(); // a Uint8Array, not a Buffer
+const bytes = await wb.xlsx.writeBuffer(); // a Buffer in Node.js, a Uint8Array in a browser
 ```
 
 [Moving from ExcelJS](apps/docs/migration.md) says what to change by hand, what is still

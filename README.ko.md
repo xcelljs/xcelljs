@@ -287,7 +287,7 @@ ws.columns = [
   { header: 'Name', key: 'name' },
 ];
 ws.addRow({ id: 1, name: 'Jo' });
-const bytes = await wb.xlsx.writeBuffer(); // Buffer가 아니라 Uint8Array
+const bytes = await wb.xlsx.writeBuffer(); // Node.js에서는 Buffer, 브라우저에서는 Uint8Array
 ```
 
 직접 고칠 것, 아직 없는 것, 일부러 다르게 한 것은 [ExcelJS 마이그레이션](apps/docs/ko/migration.md)에 있습니다.

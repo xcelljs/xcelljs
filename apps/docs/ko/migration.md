@@ -51,9 +51,10 @@ npx -p @xcelljs/codemod xcell-codemod --check . # 파일을 수정하지 않고 
 
 ## 직접 수정할 코드 {#what-to-change-by-hand}
 
-**반환 타입.** `writeBuffer()`는 Node.js의 `Buffer`가 아닌 `Uint8Array`를 반환합니다. `Buffer`가 필요하면
-`Buffer.from(await wb.xlsx.writeBuffer())`로 변환하세요. `Blob`에는 타입 단언 없이 `new Blob([bytes])`처럼 바로
-넘길 수 있습니다.
+**반환 타입.** `writeBuffer()`는 ExcelJS처럼 Node.js에서는 `Buffer`를, 브라우저에서는 `Uint8Array`를 반환합니다.
+타입은 두 경우 모두 `Uint8Array`입니다. TypeScript에서 `Buffer.from(bytes as ArrayBuffer)`는 컴파일되지 않으니 타입
+단언을 빼고, `bytes.toString('base64')`를 호출하려면 `bytes as Buffer`로 지정하세요. `Blob`에는 `new Blob([bytes])`처럼
+바로 넘길 수 있습니다.
 
 **스타일.** 읽어 온 스타일은 수정할 수 없는 객체라서, 속성을 직접 바꾸면 ES 모듈에서는 `TypeError`가
 발생합니다. 새 객체를 대입하세요.

@@ -37,6 +37,7 @@ import {
 import { pathToWrite } from './files';
 import { toCoreColor } from './font';
 import { deepFreeze } from './frozen';
+import { asBuffer } from './node-buffer';
 import { Outlet } from './outlet';
 import { definePending } from './pending';
 import { Range } from './range';
@@ -161,7 +162,7 @@ export class WorkbookWriter {
           if (kept.length === 0) return null;
           const all = join(kept);
           kept.length = 0;
-          return all;
+          return asBuffer(all);
         },
       };
     this.pump = this.pour(out && new Outlet(out), kept).finally(() => {
@@ -1158,7 +1159,7 @@ function checkOptions(options: WorkbookWriterOptionsLike): void {
     );
 }
 
-function join(parts: readonly Uint8Array[]): Uint8Array {
+function join(parts: readonly Uint8Array[]): Uint8Array<ArrayBuffer> {
   const out = new Uint8Array(parts.reduce((all, one) => all + one.length, 0));
   let at = 0;
   for (const one of parts) {

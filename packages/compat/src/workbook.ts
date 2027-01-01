@@ -23,6 +23,7 @@ import { readPath, writePath } from './files';
 import { deepFreeze, lazy } from './frozen';
 import { extensionOf, nameOfPart, planImage } from './image';
 import { bytesOf } from './input';
+import { asBuffer } from './node-buffer';
 import { Outlet } from './outlet';
 import { definePending } from './pending';
 import {
@@ -73,9 +74,9 @@ export interface Xlsx {
    */
   readFile(filename: string, options?: XlsxReadOptionsLike): Promise<Workbook>;
   /**
-   * The bytes of the workbook. ExcelJS gives a Node `Buffer` here; compat
-   * gives the `Uint8Array` the core wrote, because it has no dependency on
-   * Node (apps/docs/migration.md).
+   * The bytes of the workbook: a `Buffer` in Node.js, as ExcelJS gives one,
+   * and the `Uint8Array` the core wrote where there is none. It is typed as
+   * what both are, so that the types need none of Node's.
    *
    * ExcelJS takes `Partial<XlsxWriteOptions>` here — `useStyles`,
    * `useSharedStrings`, `zip` and the rest — none of which compat
@@ -116,7 +117,8 @@ export interface Csv {
   /**
    * One sheet as the bytes of a CSV file: the first, or the one
    * `sheetName` or `sheetId` names, as ExcelJS writes one sheet too.
-   * ExcelJS gives a Node `Buffer`; compat gives a `Uint8Array`.
+   * A `Buffer` in Node.js and a `Uint8Array` elsewhere, as for
+   * {@link Xlsx.writeBuffer}.
    */
   writeBuffer(options?: CsvWriteOptionsLike): Promise<Uint8Array<ArrayBuffer>>;
   /** The same into a stream, as {@link Xlsx.write} writes to one. */
@@ -562,7 +564,7 @@ export class Workbook {
       options?: WriteOptions,
     ): Promise<Uint8Array<ArrayBuffer>> => {
       this.notTheFile('writing the file');
-      return this.document.write(options);
+      return asBuffer(await this.document.write(options));
     },
     write: async (
       stream: WritableLike,
@@ -640,15 +642,17 @@ export class Workbook {
             : this.document.sheets[0];
       // ExcelJS writes nothing at all for a workbook with no sheets
       // (measured 4.4.0, 2026-11-27).
-      if (!sheet) return new Uint8Array();
+      if (!sheet) return asBuffer(new Uint8Array());
       // Not `sheet.toCsv()`: the rows ExcelJS writes are not the ones the
       // sheet stores — see `csvRows`.
       const held = this.wrap(sheet);
-      return csvOf(
-        sheet,
-        writing,
-        // Not `getCell`, which counts the row as reached.
-        (row, col) => new Cell(sheet.cell(row, col), held).value,
+      return asBuffer(
+        csvOf(
+          sheet,
+          writing,
+          // Not `getCell`, which counts the row as reached.
+          (row, col) => new Cell(sheet.cell(row, col), held).value,
+        ),
       );
     },
     write: async (
@@ -1122,7 +1126,7 @@ function mediaOf(held: HeldImage, id: number): MediaModel {
   const entry: Record<string, unknown> = {};
   const bytes = (): void => {
     if (data === undefined) return;
-    lazy(entry, 'buffer', () => (copy ??= new Uint8Array(data)));
+    lazy(entry, 'buffer', () => (copy ??= asBuffer(new Uint8Array(data))));
   };
   if (held.part === undefined) {
     bytes();

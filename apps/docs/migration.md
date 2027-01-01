@@ -52,9 +52,10 @@ package (`exceljs/dist/es5`), mocks (`jest.mock('exceljs')`), `declare module
 
 ## What to change by hand
 
-**Bytes.** `writeBuffer()` gives a `Uint8Array`, not a Node.js `Buffer`. Where a
-`Buffer` is needed: `Buffer.from(await wb.xlsx.writeBuffer())`. A `Blob` takes the bytes as
-they are, `new Blob([bytes])`, with no type assertion.
+**Bytes.** `writeBuffer()` gives a `Buffer` in Node.js, as ExcelJS does, and a `Uint8Array`
+in a browser. The type says `Uint8Array` for both. In TypeScript, take the assertion out of
+`Buffer.from(bytes as ArrayBuffer)`, which no longer compiles, and write `bytes as Buffer` to
+call `bytes.toString('base64')`. A `Blob` takes the bytes as they are, `new Blob([bytes])`.
 
 **Styles.** What is read is frozen. Changing a part in place throws a `TypeError` in a
 module; assign it instead:

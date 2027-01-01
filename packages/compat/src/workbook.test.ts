@@ -387,7 +387,7 @@ describe('windows changed through the core', () => {
 });
 
 describe('the pictures a workbook holds', () => {
-  const PNG = new Uint8Array([1, 2, 3]);
+  const PNG = Buffer.from([1, 2, 3]);
 
   it('says nothing until it is given a picture', () => {
     const wb = new Workbook();

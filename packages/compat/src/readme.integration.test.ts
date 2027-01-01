@@ -1043,8 +1043,6 @@ describe('README: File I/O — XLSX', () => {
   it('writes and loads a buffer', async () => {
     const workbook = new ExcelJS.Workbook();
     workbook.addWorksheet('S').getCell('A1').value = 'hello';
-    // ExcelJS gives a Node Buffer here; compat gives a Uint8Array
-    // (apps/docs/migration.md).
     const buffer = await workbook.xlsx.writeBuffer();
 
     const read = new ExcelJS.Workbook();
