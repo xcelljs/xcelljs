@@ -641,21 +641,15 @@ describe('a cell’s model', () => {
     ).toBeUndefined();
   });
 
-  it('hands over the format the cell hands over, frozen and all', () => {
+  it('hands over the format the cell hands over', () => {
     const ws = sheet();
     const cell = ws.getCell('A1');
     cell.value = 1;
     cell.font = { bold: true };
-    // `cell.style` is a frozen copy here, because a plain copy would
-    // take writes and do nothing with them (apps/docs/migration.md); the
-    // model hands over that same copy, so it says no out loud where
-    // ExcelJS would have written the file.
-    expect(() => {
-      cell.model.style.font!.italic = true;
-    }).toThrow(TypeError);
-    expect(cell.font).toEqual({ bold: true });
-    cell.model.style = { font: { bold: true, italic: true } };
+    cell.model.style.font!.italic = true;
     expect(cell.font).toEqual({ bold: true, italic: true });
+    cell.model.style = { font: { italic: true } };
+    expect(cell.font).toEqual({ italic: true });
   });
 
   it('is written through the sheet, so a date is still a date', () => {

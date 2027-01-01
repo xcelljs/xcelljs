@@ -57,17 +57,14 @@ in a browser. The type says `Uint8Array` for both. In TypeScript, take the asser
 `Buffer.from(bytes as ArrayBuffer)`, which no longer compiles, and write `bytes as Buffer` to
 call `bytes.toString('base64')`. A `Blob` takes the bytes as they are, `new Blob([bytes])`.
 
-**Styles.** What is read is frozen. Changing a part in place throws a `TypeError` in a
-module; assign it instead:
+**Styles.** `cell.font.bold = true` changes the cell, as in ExcelJS, and **only** that cell.
+ExcelJS changes every cell holding the same object, which after reading a file is every
+cell that looks alike; code that copies a style first to get around that can stay. The
+cells of a [merged block](#cells-and-styles) do share theirs. `structuredClone` does not
+take what you read; `JSON.parse(JSON.stringify(cell.font))` copies it.
 
-```js
-cell.font = { ...cell.font, bold: true }; // not: cell.font.bold = true
-```
-
-The same holds for notes, views and conditional formats that you read.
-
-Giving one style object to several cells does not tie them together, as it does in
-ExcelJS. The cells of a [merged block](#cells-and-styles) are the exception.
+Notes, views and conditional formats that you read are frozen. Changing a part in place
+throws a `TypeError` in a module; assign the whole instead.
 
 **Identity.** `ws.getCell('A1') === ws.getCell('A1')` is false: a cell or a row is a
 handle on a place, made each time. Both handles always show the same thing. Compare

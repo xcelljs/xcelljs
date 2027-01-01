@@ -120,14 +120,15 @@ describe('apps/docs/migration.md', () => {
     expect(run).toThrow();
   });
 
-  it('is right about handles and frozen styles', () => {
+  it('is right about handles and styles changed in place', () => {
     const { ws } = sheet();
     const cell = ws.getCell('A1');
     expect(ws.getCell('A1')).not.toBe(cell);
     cell.font = { size: 9 };
-    expect(() => (cell.font!.bold = true)).toThrow(TypeError);
-    cell.font = { ...cell.font, bold: true };
+    cell.font.bold = true;
     expect(ws.getCell('A1').font).toEqual({ size: 9, bold: true });
+    expect(() => structuredClone(cell.font)).toThrow();
+    expect(JSON.parse(JSON.stringify(cell.font))).toEqual(cell.font);
   });
 
   it('is right about which cells share a style', async () => {

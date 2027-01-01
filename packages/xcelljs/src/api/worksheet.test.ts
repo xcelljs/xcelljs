@@ -1386,3 +1386,16 @@ describe('where a printed sheet breaks', () => {
     );
   });
 });
+
+describe('moves', () => {
+  it('counts what carries cells to another place, and nothing else', () => {
+    const ws = new Workbook().addSheet('S');
+    ws.cell('A3').value = 1;
+    expect(ws.moves).toBe(0);
+    ws.insertRows(1);
+    ws.deleteColumns(3);
+    expect(ws.moves).toBe(2);
+    expect(() => ws.insertRows(0)).toThrow();
+    expect(ws.moves).toBe(2);
+  });
+});

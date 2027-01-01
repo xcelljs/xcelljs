@@ -222,21 +222,6 @@ describe('formatting a cell', () => {
         '<stop position="0"><color rgb="FFFFFFFF"/></stop></gradientFill>',
     );
   });
-
-  it('hands the format back frozen, so a change has to be assigned', () => {
-    // ExcelJS keeps `cell.font.bold = true`; here that would reach a copy
-    // and be lost, so it throws instead (apps/docs/migration.md).
-    const cell = new Workbook().addWorksheet('S').getCell('A1');
-    cell.font = { italic: true };
-    expect(() => {
-      (cell.font as { bold?: boolean }).bold = true;
-    }).toThrow(TypeError);
-    expect(() => {
-      (cell.style as { numFmt?: string }).numFmt = '0.00';
-    }).toThrow(TypeError);
-    cell.font = { ...cell.font, bold: true };
-    expect(cell.font).toEqual({ italic: true, bold: true });
-  });
 });
 
 describe('formatting a row or a column', () => {

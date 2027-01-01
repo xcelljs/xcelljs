@@ -1,5 +1,4 @@
-import type { Protection, StyleInput } from '@xcelljs/core';
-import type { Column as CoreColumn } from '@xcelljs/core';
+import type { CellStyle, Column as CoreColumn } from '@xcelljs/core';
 
 import type { Cell } from './cell';
 import type { CompatColumnDefn } from './column-defn';
@@ -9,6 +8,7 @@ import type {
   CompatAlignment,
   CompatBorders,
   CompatFillLike,
+  CompatProtection,
   CompatStyle,
 } from './style';
 import type { CompatCellValue } from './value';
@@ -17,23 +17,9 @@ import type { Worksheet } from './worksheet';
 import { columnName } from '@xcelljs/core';
 
 import { defnOf, writeColumnDefn } from './column-defn';
+import { LiveStyle, type PartName, markOf, patchOf } from './live-style';
 import { definePending } from './pending';
-import {
-  alignmentOf,
-  borderOf,
-  fillOf,
-  fontOf,
-  fromCoreStyle,
-  numFmtOf,
-  protectionOf,
-  replacedAlignment,
-  replacedBorder,
-  replacedFont,
-  replacedProtection,
-  sameStyle,
-  toCoreFill,
-  toCoreStyle,
-} from './style';
+import { numFmtOf, sameStyle, toCoreStyle } from './style';
 
 /** The width ExcelJS gives a column defined without one. */
 export const DEFAULT_COLUMN_WIDTH = 9;
@@ -74,14 +60,11 @@ export class Column {
     return this.sheet.coreColumn(this.number);
   }
 
-  private apply(input: StyleInput): void {
-    this.sheet.styleColumn(this.number, input);
-  }
   // ===== style =============================================================
 
   /** The format the column carries, as ExcelJS reads one: only its own. */
   get style(): CompatStyle {
-    return fromCoreStyle(this.own.style, this.sheet.defaultStyle);
+    return this.live.style();
   }
 
   /**
@@ -96,61 +79,100 @@ export class Column {
       this.number,
       toCoreStyle(style ?? {}, this.sheet.defaultStyle),
     );
+    this.held?.styleAssigned(style);
   }
 
+  /** The format the column carries of its own. */
+  private get shown(): CellStyle {
+    return this.own.style;
+  }
+
+  /** Writes one part of the format, and lets go of the one handed over. */
+  private put(name: PartName, value: CompatStyle[PartName] | null): void {
+    this.sheet.styleColumn(
+      this.number,
+      patchOf(name, value, this.sheet.defaultStyle),
+    );
+    this.held?.assigned(name, value);
+  }
+
+  /**
+   * The format as it is handed over. ExcelJS puts one object on the column
+   * and on the cells it is given to, so a change inside it shows on the
+   * cells that have it still and not on one given another since; a part
+   * assigned to `column.style` reaches the cells made later alone (4.4.0
+   * measured, 2027-01-02). A cell given one of its own that says the same
+   * cannot be told apart here, and changes too.
+   */
+  private get live(): LiveStyle {
+    return (this.held ??= new LiveStyle({
+      shown: () => this.shown,
+      fallback: () => this.sheet.defaultStyle,
+      moves: () => this.sheet.core.moves,
+      name: () => `column ${this.number}`,
+      changed: (name, patch, was) =>
+        this.sheet.styleColumn(
+          this.number,
+          patch,
+          (style) => markOf(name, style) === was,
+        ),
+      assign: (name, value) => {
+        this.sheet.ownColumnStyle(
+          this.number,
+          patchOf(name, value, this.sheet.defaultStyle),
+        );
+      },
+    }));
+  }
+
+  private held: LiveStyle | undefined;
+
   get numFmt(): string | null {
-    return numFmtOf(this.own.style, this.sheet.defaultStyle);
+    return numFmtOf(this.shown, this.sheet.defaultStyle);
   }
 
   set numFmt(numFmt: string | null | undefined) {
-    this.apply({
-      numberFormat: numFmt ?? this.sheet.defaultStyle.numberFormat,
-    });
+    this.put('numFmt', numFmt);
   }
 
   get font(): CompatFont | null {
-    return fontOf(this.own.style, this.sheet.defaultStyle);
+    return this.live.part('font');
   }
 
   set font(font: CompatFont | null | undefined) {
-    this.apply({ font: replacedFont(font, this.sheet.defaultStyle) });
+    this.put('font', font);
   }
 
   get alignment(): CompatAlignment | null {
-    return alignmentOf(this.own.style);
+    return this.live.part('alignment');
   }
 
   set alignment(alignment: CompatAlignment | null | undefined) {
-    this.apply({ alignment: replacedAlignment(alignment) });
+    this.put('alignment', alignment);
   }
 
   get border(): CompatBorders | null {
-    return borderOf(this.own.style, this.sheet.defaultStyle);
+    return this.live.part('border');
   }
 
   set border(border: CompatBorders | null | undefined) {
-    this.apply({ border: replacedBorder(border) });
+    this.put('border', border);
   }
 
   get fill(): CompatFillLike | null {
-    return fillOf(this.own.style, this.sheet.defaultStyle);
+    return this.live.part('fill');
   }
 
   set fill(fill: CompatFillLike | null | undefined) {
-    this.apply({
-      fill:
-        fill === null || fill === undefined
-          ? this.sheet.defaultStyle.fill
-          : toCoreFill(fill),
-    });
+    this.put('fill', fill);
   }
 
-  get protection(): Protection | null {
-    return protectionOf(this.own.style);
+  get protection(): CompatProtection | null {
+    return this.live.part('protection');
   }
 
-  set protection(protection: Protection | null | undefined) {
-    this.apply({ protection: replacedProtection(protection) });
+  set protection(protection: CompatProtection | null | undefined) {
+    this.put('protection', protection);
   }
 
   /**

@@ -1,6 +1,5 @@
 import type { Cell as CoreCell } from '@xcelljs/core';
 import type { ExcelDate } from '@xcelljs/core';
-import type { Protection } from '@xcelljs/core';
 import type { StyleInput } from '@xcelljs/core';
 
 import type { CompatFont } from './font';
@@ -9,6 +8,7 @@ import type {
   CompatAlignment,
   CompatBorders,
   CompatFillLike,
+  CompatProtection,
   CompatStyle,
 } from './style';
 import type { CompatDataValidation } from './validation';
@@ -24,24 +24,10 @@ import type { Worksheet } from './worksheet';
 import { XcellError, columnName, parseRange } from '@xcelljs/core';
 
 import { type CompatCellModel, modelOf, writeCellModel } from './cell-model';
+import { LiveStyle, type PartName, patchOf } from './live-style';
 import { fromCoreNote, toCoreNote } from './note';
 import { definePending } from './pending';
-import {
-  alignmentOf,
-  borderOf,
-  fillOf,
-  fontOf,
-  fromCoreStyle,
-  fullPatch,
-  numFmtOf,
-  protectionOf,
-  replacedAlignment,
-  replacedBorder,
-  replacedFont,
-  replacedProtection,
-  toCoreFill,
-  toCoreStyle,
-} from './style';
+import { fullPatch, numFmtOf, toCoreStyle } from './style';
 import {
   fromCoreValidation,
   sameValidation,
@@ -517,7 +503,7 @@ export class Cell {
    * in here, and each part read back is `null` rather than missing.
    */
   get style(): CompatStyle {
-    return fromCoreStyle(this.shown, this.sheet.defaultStyle);
+    return this.live.style();
   }
 
   /**
@@ -592,61 +578,76 @@ export class Cell {
     this.core.style = toCoreStyle(style ?? {}, this.sheet.defaultStyle);
     this.sheet.cellStyled(this.core.row, this.core.col);
     this.sheet.unshare(this.core.row, this.core.col);
+    this.held?.styleAssigned(style);
   }
+
+  /** Writes one part of the format, and lets go of the one handed over. */
+  private put(name: PartName, value: CompatStyle[PartName] | null): void {
+    this.write(patchOf(name, value, this.sheet.defaultStyle));
+    this.held?.assigned(name, value);
+  }
+
+  /** The format as it is handed over, kept so that it is the same object. */
+  private get live(): LiveStyle {
+    return (this.held ??= new LiveStyle({
+      shown: () => this.shown,
+      fallback: () => this.sheet.defaultStyle,
+      moves: () => this.sheet.core.moves,
+      name: () => this.address,
+      changed: (_, patch) => this.write(patch),
+      assign: (name, value) =>
+        this.write(patchOf(name, value, this.sheet.defaultStyle)),
+    }));
+  }
+
+  private held: LiveStyle | undefined;
 
   get numFmt(): string | null {
     return numFmtOf(this.shown, this.sheet.defaultStyle);
   }
 
   set numFmt(numFmt: string | null | undefined) {
-    this.write({
-      numberFormat: numFmt ?? this.sheet.defaultStyle.numberFormat,
-    });
+    this.put('numFmt', numFmt);
   }
 
   get font(): CompatFont | null {
-    return fontOf(this.shown, this.sheet.defaultStyle);
+    return this.live.part('font');
   }
 
   set font(font: CompatFont | null | undefined) {
-    this.write({ font: replacedFont(font, this.sheet.defaultStyle) });
+    this.put('font', font);
   }
 
   get alignment(): CompatAlignment | null {
-    return alignmentOf(this.shown);
+    return this.live.part('alignment');
   }
 
   set alignment(alignment: CompatAlignment | null | undefined) {
-    this.write({ alignment: replacedAlignment(alignment) });
+    this.put('alignment', alignment);
   }
 
   get border(): CompatBorders | null {
-    return borderOf(this.shown, this.sheet.defaultStyle);
+    return this.live.part('border');
   }
 
   set border(border: CompatBorders | null | undefined) {
-    this.write({ border: replacedBorder(border) });
+    this.put('border', border);
   }
 
   get fill(): CompatFillLike | null {
-    return fillOf(this.shown, this.sheet.defaultStyle);
+    return this.live.part('fill');
   }
 
   set fill(fill: CompatFillLike | null | undefined) {
-    this.write({
-      fill:
-        fill === null || fill === undefined
-          ? this.sheet.defaultStyle.fill
-          : toCoreFill(fill),
-    });
+    this.put('fill', fill);
   }
 
-  get protection(): Protection | null {
-    return protectionOf(this.shown);
+  get protection(): CompatProtection | null {
+    return this.live.part('protection');
   }
 
-  set protection(protection: Protection | null | undefined) {
-    this.write({ protection: replacedProtection(protection) });
+  set protection(protection: CompatProtection | null | undefined) {
+    this.put('protection', protection);
   }
 
   /**

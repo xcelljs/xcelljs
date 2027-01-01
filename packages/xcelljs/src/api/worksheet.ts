@@ -333,6 +333,14 @@ export class Worksheet {
     return this.part.edits;
   }
 
+  /**
+   * @internal How often rows, columns or blocks of cells have moved, so that
+   * what was read at a cell can tell whether that cell is there still.
+   */
+  get moves(): number {
+    return this.part.moves;
+  }
+
   /** Merged ranges (`'A1:C2'`), in file order. */
   get merges(): string[] {
     return readableRanges(this.part.merges.refs);

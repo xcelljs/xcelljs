@@ -56,17 +56,14 @@ npx -p @xcelljs/codemod xcell-codemod --check . # 파일을 수정하지 않고 
 단언을 빼고, `bytes.toString('base64')`를 호출하려면 `bytes as Buffer`로 지정하세요. `Blob`에는 `new Blob([bytes])`처럼
 바로 넘길 수 있습니다.
 
-**스타일.** 읽어 온 스타일은 수정할 수 없는 객체라서, 속성을 직접 바꾸면 ES 모듈에서는 `TypeError`가
-발생합니다. 새 객체를 대입하세요.
+**스타일.** ExcelJS처럼 `cell.font.bold = true`로 셀의 서식을 바로 고칠 수 있습니다. 단, **그 셀만** 바뀝니다.
+ExcelJS에서는 같은 스타일 객체를 쓰는 셀이 모두 바뀌며, 파일을 읽은 뒤에는 서식이 같은 셀 전체가 여기에
+해당합니다. 이 문제를 피하려고 스타일을 미리 복사해 두는 코드는 그대로 두어도 됩니다. [병합된 셀](#cells-and-styles)은
+스타일을 공유합니다. 읽어 온 스타일에는 `structuredClone`을 쓸 수 없으니
+`JSON.parse(JSON.stringify(cell.font))`로 복사하세요.
 
-```js
-cell.font = { ...cell.font, bold: true }; // cell.font.bold = true는 사용할 수 없다
-```
-
-메모, 보기 설정, 조건부 서식도 마찬가지입니다.
-
-또한 ExcelJS와 달리 여러 셀에 같은 스타일 객체를 대입해도 셀끼리 스타일이 연동되지 않습니다. 단,
-[병합된 셀](#cells-and-styles)은 예외입니다.
+메모, 보기 설정, 조건부 서식은 읽기 전용입니다. 속성을 직접 바꾸면 ES 모듈에서는 `TypeError`가 발생하므로 전체를
+새로 대입하세요.
 
 **객체 비교.** `ws.getCell('A1') === ws.getCell('A1')`은 false입니다. 셀과 행 객체는 특정 위치를 가리키는
 핸들이며 호출할 때마다 새로 만들어집니다. 어느 핸들로 접근해도 내용은 같으므로, 객체 대신 주소를 비교하세요.

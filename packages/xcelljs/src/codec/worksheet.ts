@@ -469,6 +469,9 @@ export class WorksheetPart {
     this.changes++;
   }
 
+  /** How often {@link shiftAxis} or {@link moveBlockCells} has moved cells. */
+  moves = 0;
+
   /**
    * How many edits the sheet's own markup and its merges have taken. It
    * only grows, so anything worked out from the sheet — an index of where
@@ -1933,6 +1936,7 @@ export class WorksheetPart {
   }
 
   moveBlockCells(move: BlockMove): void {
+    this.moves++;
     const taken: [number, number, CellRecord][] = [];
     for (const [from, to] of move.rows) {
       const record = this.rows.get(from);
@@ -2258,6 +2262,7 @@ export class WorksheetPart {
    * sheet's. Check with {@link checkEdit} first.
    */
   shiftAxis(edit: AxisEdit): void {
+    this.moves++;
     const rowAxis = edit.axis === 'row';
     if (rowAxis) {
       const rows = new Map<number, RowRecord>();

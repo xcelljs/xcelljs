@@ -1697,7 +1697,11 @@ export class Worksheet {
    * ExcelJS does both: the row carries it for the cells typed into it
    * later, and the cells that are there take it now.
    */
-  styleRow(row: number, input: StyleInput): void {
+  styleRow(
+    row: number,
+    input: StyleInput,
+    only?: (style: CellStyle) => boolean,
+  ): void {
     this.stillHere(row);
     this.ownRowStyle(row, input);
     // Every cell the sheet stores for the row, not only the ones holding
@@ -1707,7 +1711,7 @@ export class Worksheet {
     for (const col of this.core.rowCells(row)) reached.add(at(row, col));
     for (const group of this.shareRows.get(row) ?? [])
       for (const key of group.cells) reached.add(key);
-    this.styleCells(reached, input);
+    this.styleCells(reached, input, only);
   }
 
   /**
@@ -1715,15 +1719,24 @@ export class Worksheet {
    * unsaid reads as one made past compat, and the next read walks the
    * whole sheet again.
    */
-  private styleCells(keys: ReadonlySet<string>, input: StyleInput): void {
+  private styleCells(
+    keys: ReadonlySet<string>,
+    input: StyleInput,
+    only?: (style: CellStyle) => boolean,
+  ): void {
     for (const cell of this.cellsAt(keys)) {
+      if (only?.(cell.style) === false) continue;
       cell.style = input;
       this.cellStyled(cell.row, cell.col);
     }
   }
 
   /** @internal The same for a column and the cells it already holds. */
-  styleColumn(column: number, input: StyleInput): void {
+  styleColumn(
+    column: number,
+    input: StyleInput,
+    only?: (style: CellStyle) => boolean,
+  ): void {
     this.changeColumn(column);
     this.ownColumnStyle(column, input);
     const reached = new Set<string>();
@@ -1731,7 +1744,7 @@ export class Worksheet {
       if (this.core.hasCell(row, column)) reached.add(at(row, column));
     for (const group of this.shareColumns.get(column) ?? [])
       for (const key of group.cells) reached.add(key);
-    this.styleCells(reached, input);
+    this.styleCells(reached, input, only);
   }
 
   /**

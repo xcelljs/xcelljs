@@ -1,4 +1,4 @@
-import type { CellStyle, Protection, StyleInput } from '@xcelljs/core';
+import type { CellStyle } from '@xcelljs/core';
 import type { Row as CoreRow } from '@xcelljs/core';
 import type { Note } from '@xcelljs/core';
 
@@ -9,6 +9,7 @@ import type {
   CompatAlignment,
   CompatBorders,
   CompatFillLike,
+  CompatProtection,
   CompatStyle,
 } from './style';
 import type { CompatCellValue } from './value';
@@ -21,25 +22,10 @@ import {
   parseRange,
 } from '@xcelljs/core';
 
+import { LiveStyle, type PartName, markOf, patchOf } from './live-style';
 import { definePending } from './pending';
 import { modelOfRow, writeRowModel } from './row-model';
-import {
-  CORE_PART,
-  alignmentOf,
-  borderOf,
-  fillOf,
-  fontOf,
-  fromCoreStyle,
-  fullPatch,
-  numFmtOf,
-  protectionOf,
-  replacedAlignment,
-  replacedBorder,
-  replacedFont,
-  replacedProtection,
-  toCoreFill,
-  toCoreStyle,
-} from './style';
+import { CORE_PART, fullPatch, numFmtOf, toCoreStyle } from './style';
 import { isSharedFormulaValue, toCoreValue } from './value';
 import { checkWhole } from './worksheet';
 
@@ -118,14 +104,11 @@ export class Row {
     return this.sheet.coreRow(this.number);
   }
 
-  private apply(input: StyleInput): void {
-    this.sheet.styleRow(this.number, input);
-  }
   // ===== style =============================================================
 
   /** The format the row carries, as ExcelJS reads one: only its own. */
   get style(): CompatStyle {
-    return fromCoreStyle(this.own.style, this.sheet.defaultStyle);
+    return this.live.style();
   }
 
   /**
@@ -146,91 +129,110 @@ export class Row {
         .filter(([, value]) => value !== null && value !== undefined)
         .map(([part]) => CORE_PART[part as keyof CompatStyle]),
     );
+    this.held?.styleAssigned(style);
   }
 
+  /** The format the row carries of its own. */
+  private get shown(): CellStyle {
+    return this.own.style;
+  }
+
+  /** Writes one part of the format, and lets go of the one handed over. */
+  private putPart(name: PartName, value: CompatStyle[PartName] | null): void {
+    this.sheet.styleRow(
+      this.number,
+      patchOf(name, value, this.sheet.defaultStyle),
+    );
+    this.sheet.nameRowPart(
+      this.number,
+      CORE_PART[name],
+      value !== null && value !== undefined,
+    );
+    this.held?.assigned(name, value);
+  }
+
+  /**
+   * The format as it is handed over. ExcelJS puts one object on the row
+   * and on the cells it is given to, so a change inside it shows on the
+   * cells that have it still and not on one given another since; a part
+   * assigned to `row.style` reaches the cells made later alone (4.4.0
+   * measured, 2027-01-02). A cell given one of its own that says the same
+   * cannot be told apart here, and changes too.
+   */
+  private get live(): LiveStyle {
+    return (this.held ??= new LiveStyle({
+      shown: () => this.shown,
+      fallback: () => this.sheet.defaultStyle,
+      moves: () => this.sheet.core.moves,
+      name: () => `row ${this.number}`,
+      changed: (name, patch, was) =>
+        this.sheet.styleRow(
+          this.number,
+          patch,
+          (style) => markOf(name, style) === was,
+        ),
+      assign: (name, value) => {
+        this.sheet.ownRowStyle(
+          this.number,
+          patchOf(name, value, this.sheet.defaultStyle),
+        );
+        this.sheet.nameRowPart(
+          this.number,
+          CORE_PART[name],
+          value !== null && value !== undefined,
+        );
+      },
+    }));
+  }
+
+  private held: LiveStyle | undefined;
+
   get numFmt(): string | null {
-    return numFmtOf(this.own.style, this.sheet.defaultStyle);
+    return numFmtOf(this.shown, this.sheet.defaultStyle);
   }
 
   set numFmt(numFmt: string | null | undefined) {
-    this.apply({
-      numberFormat: numFmt ?? this.sheet.defaultStyle.numberFormat,
-    });
-    this.sheet.nameRowPart(
-      this.number,
-      CORE_PART.numFmt,
-      numFmt !== null && numFmt !== undefined,
-    );
+    this.putPart('numFmt', numFmt);
   }
 
   get font(): CompatFont | null {
-    return fontOf(this.own.style, this.sheet.defaultStyle);
+    return this.live.part('font');
   }
 
   set font(font: CompatFont | null | undefined) {
-    this.apply({ font: replacedFont(font, this.sheet.defaultStyle) });
-    this.sheet.nameRowPart(
-      this.number,
-      CORE_PART.font,
-      font !== null && font !== undefined,
-    );
+    this.putPart('font', font);
   }
 
   get alignment(): CompatAlignment | null {
-    return alignmentOf(this.own.style);
+    return this.live.part('alignment');
   }
 
   set alignment(alignment: CompatAlignment | null | undefined) {
-    this.apply({ alignment: replacedAlignment(alignment) });
-    this.sheet.nameRowPart(
-      this.number,
-      CORE_PART.alignment,
-      alignment !== null && alignment !== undefined,
-    );
+    this.putPart('alignment', alignment);
   }
 
   get border(): CompatBorders | null {
-    return borderOf(this.own.style, this.sheet.defaultStyle);
+    return this.live.part('border');
   }
 
   set border(border: CompatBorders | null | undefined) {
-    this.apply({ border: replacedBorder(border) });
-    this.sheet.nameRowPart(
-      this.number,
-      CORE_PART.border,
-      border !== null && border !== undefined,
-    );
+    this.putPart('border', border);
   }
 
   get fill(): CompatFillLike | null {
-    return fillOf(this.own.style, this.sheet.defaultStyle);
+    return this.live.part('fill');
   }
 
   set fill(fill: CompatFillLike | null | undefined) {
-    this.apply({
-      fill:
-        fill === null || fill === undefined
-          ? this.sheet.defaultStyle.fill
-          : toCoreFill(fill),
-    });
-    this.sheet.nameRowPart(
-      this.number,
-      CORE_PART.fill,
-      fill !== null && fill !== undefined,
-    );
+    this.putPart('fill', fill);
   }
 
-  get protection(): Protection | null {
-    return protectionOf(this.own.style);
+  get protection(): CompatProtection | null {
+    return this.live.part('protection');
   }
 
-  set protection(protection: Protection | null | undefined) {
-    this.apply({ protection: replacedProtection(protection) });
-    this.sheet.nameRowPart(
-      this.number,
-      CORE_PART.protection,
-      protection !== null && protection !== undefined,
-    );
+  set protection(protection: CompatProtection | null | undefined) {
+    this.putPart('protection', protection);
   }
 
   /** A cell by column number, column letter or column key. */
