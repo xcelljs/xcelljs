@@ -9,7 +9,7 @@ import type {
 
 import type { DeepReadonly } from './frozen';
 import type { CompatStyle } from './style';
-import type { CompatCellValue } from './value';
+import type { CompatCellValue, CompatResult } from './value';
 
 import {
   XcellError,
@@ -21,6 +21,7 @@ import {
 
 import { deepFreeze } from './frozen';
 import { definePending } from './pending';
+import { toCoreResult } from './value';
 
 /**
  * What a column puts in the totals row. The names are the file's own, and
@@ -89,6 +90,11 @@ export interface TableColumnLike {
   totalsRowFunction?: TotalsRowFunction | undefined;
   /** The formula of a `'custom'` function, without the leading `=`. */
   totalsRowFormula?: string | undefined;
+  /**
+   * What the total comes to, kept in its cell for a program that reads the
+   * file without calculating. Excel works it out again on opening.
+   */
+  totalsRowResult?: CompatResult | undefined;
   /**
    * A format for the column's cells, as `cell.style` takes one. ExcelJS
    * puts it on the header cell, the data cells the rows give and the
@@ -168,6 +174,7 @@ const COLUMN_KEYS = [
   'totalsRowLabel',
   'totalsRowFunction',
   'totalsRowFormula',
+  'totalsRowResult',
   'style',
 ] as const;
 /** What a column's `style` may hold: a cell's format, part by part. */
@@ -216,6 +223,8 @@ export interface TablePlan {
   readonly styles: readonly (
     readonly (readonly [string, unknown])[] | undefined
   )[];
+  /** What the totals are said to come to, for the cells the core writes. */
+  readonly results: readonly TableResultEdit[];
   /** Where the table lands, header and totals rows included. */
   readonly range: { top: number; left: number; bottom: number; right: number };
 }
@@ -281,6 +290,11 @@ export function planTable(table: TableLike): TablePlan {
   // 2026-12-20: a file with the cells' formats and no `dxfId` keeps
   // every one, and one with the `dxfId` alone shows none).
   const styles = columns.map((column, i) => columnStyle(column.style, i));
+  // A result with no formula to go with is kept nowhere, as in ExcelJS.
+  const results = columns.flatMap((column, index) => {
+    const result = toCoreResult(column.totalsRowResult);
+    return result === undefined || !totalsRow ? [] : [{ index, result }];
+  });
   const width = columns.length;
   const height = rows.length + (headerRow ? 1 : 0) + (totalsRow ? 1 : 0);
   const range = {
@@ -340,6 +354,7 @@ export function planTable(table: TableLike): TablePlan {
     clear,
     data,
     styles,
+    results,
     range,
   };
 }
@@ -563,7 +578,16 @@ interface TableHost {
     totalsRow: boolean | undefined,
     headerRow: boolean | undefined,
     buttons: readonly TableButtonEdit[],
+    results: readonly TableResultEdit[],
   ): void;
+  tableTotalResult(name: string, index: number): CompatResult | undefined;
+}
+
+/** What one column's total comes to, by its place from 0. */
+export interface TableResultEdit {
+  readonly index: number;
+  /** `undefined` leaves the formula with no result, for Excel to work out. */
+  readonly result: ReturnType<typeof toCoreResult>;
 }
 
 /** What one column is to put in the totals row, by its place from 0. */
@@ -622,6 +646,11 @@ export interface PendingColumn {
    * `undefined` while nothing has asked.
    */
   button: { to: boolean } | undefined;
+  /**
+   * What its total is to come to once the commit runs, or `undefined`
+   * while nothing has asked.
+   */
+  result: { to: CompatResult | undefined } | undefined;
 }
 
 /**
@@ -782,6 +811,20 @@ export class TableColumn {
           : held
         : { function: 'custom', formula: to },
     );
+  }
+
+  /** What the total comes to, as its cell holds it. */
+  get totalsRowResult(): CompatResult | undefined {
+    return this.table.resultOf(this.own, this.index);
+  }
+
+  /**
+   * Keeps a result beside the formula of the column's total. The sheet is
+   * not touched until `commit()`. Excel works it out again on opening, so
+   * it is for a program that reads the file without calculating.
+   */
+  set totalsRowResult(to: CompatResult | undefined) {
+    this.table.setResult(this.own, this.index, to);
   }
 
   /** What the column is to put in the totals row, if it has been asked. */
@@ -980,6 +1023,31 @@ export class Table {
   }
 
   /**
+   * @internal What a column's total comes to: what the setter left there,
+   * or else what the cell holds. A total waiting to change has none yet.
+   */
+  resultOf(
+    own: PendingColumn | undefined,
+    index: number,
+  ): CompatResult | undefined {
+    if (own?.result !== undefined) return own.result.to;
+    if (own?.totals !== undefined) return undefined;
+    this.columnOf(own, index); // says so where there is no such column yet
+    return this.sheet.tableTotalResult(this.tableName, own!.was!);
+  }
+
+  /** @internal Takes down what a column's total comes to, for `commit()`. */
+  setResult(
+    own: PendingColumn | undefined,
+    index: number,
+    to: CompatResult | undefined,
+  ): void {
+    // Said now rather than halfway through a commit.
+    toCoreResult(to);
+    this.reached(own, index).result = { to };
+  }
+
+  /**
    * @internal Says what a column puts in the totals row once `commit()`
    * runs; `change` is given what the setters have left there so far, so
    * a function and the formula of a custom total can be set either way
@@ -1073,6 +1141,7 @@ export class Table {
         gone: false,
         totals: undefined,
         button: undefined,
+        result: undefined,
       }));
     return this.columns;
   }
@@ -1133,6 +1202,7 @@ export class Table {
       gone: false,
       totals: undefined,
       button: undefined,
+      result: undefined,
     });
     this.spliceRows(at, 0, values);
   }
@@ -1250,6 +1320,32 @@ export class Table {
               ? []
               : [{ index: column.was, on: column.button.to }],
           );
+    const results =
+      columns === undefined
+        ? []
+        : columns.flatMap((column, at) => {
+            if (column.result === undefined) return [];
+            const total =
+              column.totals === undefined
+                ? this.columnOf(column, at).totalsRowFunction
+                : column.totals.to?.function;
+            if (total === undefined || !this.model.totalsRow)
+              throw new XcellError(
+                `column "${column.name}" of table "${this.tableName}" adds nothing up in a totals row, so there is no cell to keep its \`totalsRowResult\` in`,
+              );
+            return [
+              { index: column.was!, result: toCoreResult(column.result.to) },
+            ];
+          });
+    if (
+      results.length > 0 &&
+      (this.columnEdits.length > 0 ||
+        totalsRow !== undefined ||
+        headerRow !== undefined)
+    )
+      throw new XcellError(
+        `cannot set a \`totalsRowResult\` of table "${this.tableName}" while a column goes in or out or a header or totals row is switched: commit that first, then the result`,
+      );
     if (totals.length > 0 && this.columnEdits.length > 0)
       throw new XcellError(
         `cannot change what a column of table "${this.tableName}" puts in the totals row while a column goes in or out: a total is said of the column at a place, and a column going in or out moves which column that is — commit the columns first, then the totals`,
@@ -1263,6 +1359,7 @@ export class Table {
       renames.length === 0 &&
       totals.length === 0 &&
       buttons.length === 0 &&
+      results.length === 0 &&
       this.pending === undefined &&
       this.renameTo === undefined &&
       this.styleEdit === undefined &&
@@ -1315,6 +1412,7 @@ export class Table {
       totalsRow,
       headerRow,
       buttons,
+      results,
     );
     // The columns stand where the commit leaves them, so a column handed
     // out before it still names its own.
@@ -1324,6 +1422,7 @@ export class Table {
         column.put = undefined;
         column.totals = undefined;
         column.button = undefined;
+        column.result = undefined;
       }
     this.columnEdits = [];
     this.pending = undefined;
@@ -1668,14 +1767,12 @@ for (const name of READ_ONLY)
   });
 
 /**
- * Column members ExcelJS writes on `commit()` that compat has nowhere to
- * put: `style` is a column's own format, which the core gives a table
- * only as it is made, and `totalsRowResult` is a value ExcelJS caches in
- * the totals cell — xcelljs does not calculate, and Excel fills it in as
- * it opens the file. ExcelJS has both as properties, so an assignment
- * that would be lost says so rather than landing on the object.
+ * What ExcelJS writes of a column on `commit()` and compat has nowhere to
+ * put: `style` is the column's own format, which the core gives a table
+ * only as it is made. ExcelJS has it as a property, so an assignment that
+ * would be lost says so rather than landing on the object.
  */
-const PENDING_COLUMN = ['style', 'totalsRowResult'] as const;
+const PENDING_COLUMN = ['style'] as const;
 
 for (const name of PENDING_COLUMN)
   Object.defineProperty(TableColumn.prototype, name, {
@@ -1683,7 +1780,7 @@ for (const name of PENDING_COLUMN)
     get: () => undefined,
     set(): never {
       throw new XcellError(
-        `@xcelljs/compat cannot change \`${name}\` on a table column: a column's own format is the core's to write as the table is made, and xcelljs does not calculate, so there is nowhere to put either; see https://xcelljs.github.io/xcelljs/migration`,
+        `@xcelljs/compat cannot change \`${name}\` on a table column: a column's own format is the core's to write as the table is made; see https://xcelljs.github.io/xcelljs/migration`,
       );
     },
   });

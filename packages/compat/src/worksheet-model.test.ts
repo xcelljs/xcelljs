@@ -172,6 +172,7 @@ describe('ws.model', () => {
             nativeRowOff: 0,
           },
           ext: { width: 10, height: 10 },
+          editAs: 'oneCell',
           hyperlinks: undefined,
         },
       },

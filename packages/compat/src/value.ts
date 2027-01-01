@@ -37,7 +37,7 @@ export interface CompatFormulaValue {
    * group takes its text from; compat cannot write that one back.
    */
   shareType?: 'array' | 'shared';
-  /** The range an array formula fills (`A1:A2`). */
+  /** The range an array formula fills (`A1:A2`); nothing without {@link shareType}. */
   ref?: string;
   /**
    * ExcelJS allows a number, string, boolean, date or error here. Rich text
@@ -120,16 +120,14 @@ export function toCoreValue(value: CompatCellValue): CellValue {
     if (value.formula === '')
       throw new XcellError('a formula cannot be empty text');
     const array = toArray(value);
-    const result = partOf(value.result);
-    if (result.kind === 'formula')
-      throw new XcellError('a formula result cannot be another formula');
+    const result = toCoreResult(value.result);
     return {
       kind: 'formula',
       // ExcelJS writes the formula text into `<f>` as it is given; so does
       // the core's `CellValue`, which is the stored form (apps/docs/migration.md).
       formula: value.formula,
       ...(array === undefined ? {} : { array }),
-      ...(result.kind === 'empty' ? {} : { result }),
+      ...(result === undefined ? {} : { result }),
     };
   }
   // Two more that ExcelJS has a meaning for, which reach here only where
@@ -164,6 +162,16 @@ function jsonOf(value: unknown): string {
 export function partOf(value: CompatCellValue): CellValue {
   if (isPlainObject(value)) throw unwritten(value);
   return toCoreValue(value);
+}
+
+/** What a formula's cell caches, or `undefined` for no result. */
+export function toCoreResult(
+  value: CompatResult | undefined,
+): Exclude<CellValue, FormulaValue> | undefined {
+  const result = partOf(value);
+  if (result.kind === 'formula')
+    throw new XcellError('a formula result cannot be another formula');
+  return result.kind === 'empty' ? undefined : result;
 }
 
 /** Whether ExcelJS would write this as JSON text. */
@@ -228,12 +236,9 @@ export function isSharedFormulaValue(
 function toArray(
   value: CompatFormulaValue,
 ): { readonly ref: string } | undefined {
-  if (value.shareType === undefined) {
-    if (value.ref === undefined) return undefined;
-    throw new XcellError(
-      'a formula with a `ref` needs `shareType: "array"` to say what the range is for',
-    );
-  }
+  // A `ref` alone says nothing: ExcelJS writes a formula of its own, and
+  // the cells of the range stay as they were (4.4.0 measured, 2027-01-02).
+  if (value.shareType === undefined) return undefined;
   if (value.shareType !== 'array')
     throw new XcellError(
       `a formula's \`shareType\` is 'array' or 'shared', not ${JSON.stringify(value.shareType)}`,

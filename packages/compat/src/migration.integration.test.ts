@@ -219,11 +219,6 @@ describe('apps/docs/migration.md', () => {
     await wb.commit();
 
     const grouped = new ExcelJS.stream.xlsx.WorkbookWriter();
-    const row = grouped.addWorksheet('S').addRow([1]);
-    row.outlineLevel = 1;
-    await expect(async () => {
-      await row.commit();
-      await grouped.commit();
-    }).rejects.toThrow(/grouping the rows/);
+    expect(() => grouped.addWorksheet('S').addRow([1], 'i')).toThrow();
   });
 });

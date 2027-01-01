@@ -1207,3 +1207,22 @@ describe('a picture behind a streamed sheet', () => {
     expect(() => ws.addBackgroundImage(7)).toThrow(/has no image 7/);
   });
 });
+
+describe('the corner of a picture', () => {
+  it('says how large its cell is, without listing it', () => {
+    // As ExcelJS 4.4.0 says it (2027-01-02).
+    const wb = new Workbook();
+    const ws = wb.addWorksheet('S');
+    ws.getColumn(2).width = 20;
+    ws.getRow(2).height = 40;
+    ws.addImage(wb.addImage({ buffer: PNG, extension: 'png' }), {
+      tl: { col: 1.5, row: 1.5 },
+      ext: { width: 9, height: 9 },
+    });
+    const { range } = ws.getImages()[0]!;
+    expect(range.editAs).toBe('oneCell');
+    expect(range.tl!.colWidth).toBe(200_000);
+    expect(range.tl!.rowHeight).toBe(400_000);
+    expect(Object.keys(range.tl!)).not.toContain('colWidth');
+  });
+});

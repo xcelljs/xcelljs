@@ -216,10 +216,14 @@ function fromCoreBox(box: NoteBox): CompatNoteObject {
     margins: {
       insetmode: box.insetMode as 'auto' | 'custom' | undefined,
       // A box whose `<v:textbox>` says nothing about its insets is the
-      // `[NaN]` ExcelJS reads (measured 4.4.0, 2026-11-27).
+      // `[NaN]` ExcelJS reads (measured 4.4.0, 2026-11-27) — unless Excel
+      // spaces it itself, which is what ExcelJS's own default stands for
+      // and {@link toCoreBox} reads it as.
       inset:
         box.inset === undefined
-          ? [NaN]
+          ? box.insetMode === 'auto'
+            ? [...PLAIN_BOX.margins.inset]
+            : [NaN]
           : box.inset
               .split(',')
               .map((margin) => Number((parseFloat(margin) * 0.1).toFixed(2))),

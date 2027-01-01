@@ -1237,17 +1237,11 @@ describe('README: Tables', () => {
     table.commit();
     expect(table.getColumn(1).filterButton).toBe(true);
     expect(table.getColumn(0).filterButton).toBe(false);
-    // The other two have nowhere to read from, and say so when written.
-    for (const name of ['style', 'totalsRowResult']) {
-      expect(loose2[name]).toBeUndefined();
-      expect(() => {
-        loose2[name] = 'x';
-      }).toThrow(
-        new RegExp(
-          `@xcelljs/compat cannot change \`${name}\` on a table column`,
-        ),
-      );
-    }
+    // A format has nowhere to read from, and says so when written.
+    expect(loose2['style']).toBeUndefined();
+    expect(() => {
+      loose2['style'] = 'x';
+    }).toThrow(/@xcelljs\/compat cannot change `style` on a table column/);
     // The totals lines carry now, through the core: this table has no
     // totals row, so the commit says where they would go
     // (apps/docs/migration.md).

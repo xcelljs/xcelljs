@@ -103,7 +103,7 @@ The examples of the ExcelJS README run as tests in this repository.
 | `ws.pageSetup`    | `rowBreaks`, `colBreaks`                                                                                                                | `row.addPageBreak()`                                                             |
 | `wb.definedNames` | `getMatrix`, `normaliseMatrix`                                                                                                          | `getRanges`, `forEach`                                                           |
 | Table             | `cacheState`, `store`, `load`, `validate`; assigning `ref`, `tableRef`, `displayName` or `model`                                        | `commit()`, and the members for rows, columns and names. A table cannot be moved |
-| Table column      | assigning `style` or `totalsRowResult`                                                                                                  | Give `style` in the columns of `addTable`. Excel works the result out on opening |
+| Table column      | assigning `style`                                                                                                                       | Give `style` in the columns of `addTable`                                        |
 | Streaming writer  | `addStyles`, `addThemes`, `addOfficeRels`, `addContentTypes`, `addApp`, `addCore`, `addSharedStrings`, `addWorkbookRels`, `addWorkbook` | Nothing: they are steps of ExcelJS's own `commit()`                              |
 | Its worksheet     | `destroy`, `model`, `stream`                                                                                                            | `commit()`                                                                       |
 | Streaming reader  | `styles`; its worksheet's `destroy`                                                                                                     | The styles of the cells (`styles: 'cache'`)                                      |
@@ -118,8 +118,8 @@ The examples of the ExcelJS README run as tests in this repository.
   covers two cells or more.
 - Reading options other than `maxRows`, `maxCols`, `base64` and `ignoreNodes`, and the
   `limits` of xcelljs itself.
-- A streaming writer takes no `outlineLevel` on its rows, no row style in `addRow`, and of `zip` only
-  `forceZip64`. As in ExcelJS, it has no `addTable`, `addImage` or `spliceRows`.
+- A streaming writer takes no row style in `addRow`, and of `zip` only `forceZip64`.
+  As in ExcelJS, it has no `addTable`, `addImage` or `spliceRows`.
 - A streaming reader takes no `'emit'` for `hyperlinks` or `entries`.
 - `encoding` for `csv.writeFile`, unless it is UTF-8.
 - `escapeFormulas` for CSV, which only xcelljs itself has
@@ -166,6 +166,10 @@ a formula with a parenthesis, a bracket or a quote left open.
 
 - **`cell.font` and the others say what the cell itself was given.** A part that is
   the workbook's default reads as `null`, whether or not the cell comes from a file.
+- **The first cell of a shared formula reads as `{ formula }`**, without the `ref` and
+  `shareType` ExcelJS adds. Writing that value into another cell changes that cell alone.
+- **A conditional format over whole columns reads as the cells they hold**: `A:A` is
+  `A1:A1048576`.
 - **`row.font = …` reaches the cells the row has; `row.style = …` only those made
   later.** So it is in ExcelJS, for columns too.
 - **An object that is no cell value is written as its JSON**, as in ExcelJS:

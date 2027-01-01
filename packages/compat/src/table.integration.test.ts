@@ -6442,3 +6442,99 @@ describe('a table told to spell its two names apart', () => {
     expect(() => table.commit()).toThrow(/only the second can be renamed/u);
   });
 });
+
+describe('what a total comes to', () => {
+  const totalled = () => {
+    const wb = new Workbook();
+    const ws = wb.addWorksheet('S');
+    ws.addTable({
+      name: 'T',
+      ref: 'A1',
+      totalsRow: true,
+      columns: [
+        { name: 'a', totalsRowLabel: 'Sum', totalsRowResult: 1 },
+        { name: 'b', totalsRowFunction: 'sum', totalsRowResult: 7 },
+        { name: 'c' },
+      ],
+      rows: [
+        [1, 3, 5],
+        [2, 4, 6],
+      ],
+    });
+    return { wb, ws, table: ws.getTable('T')! };
+  };
+  const total = (result?: unknown) => ({
+    formula: 'SUBTOTAL(109,T[b])',
+    ...(result === undefined ? {} : { result }),
+  });
+
+  it('is kept in the cell beside the formula, as in ExcelJS', async () => {
+    const { wb, ws, table } = totalled();
+    expect(ws.getCell('B4').value).toEqual(total(7));
+    // A label has no result, and neither has a column totalling nothing.
+    expect(ws.getCell('A4').value).toBe('Sum');
+    const results = () =>
+      [0, 1, 2].map((at) => table.getColumn(at).totalsRowResult);
+    expect(results()).toEqual([undefined, 7, undefined]);
+    table.getColumn(1).totalsRowResult = 9;
+    expect(table.getColumn(1).totalsRowResult).toBe(9);
+    expect(ws.getCell('B4').value).toEqual(total(7));
+    table.commit();
+    expect(ws.getCell('B4').value).toEqual(total(9));
+    const back = new Workbook();
+    await back.xlsx.load(await wb.xlsx.writeBuffer());
+    expect(back.getWorksheet('S')!.getCell('B4').value).toEqual(total(9));
+    table.getColumn(1).totalsRowResult = undefined;
+    table.commit();
+    expect(ws.getCell('B4').value).toEqual(total());
+  });
+
+  it('goes in with a new total, a new name and new rows', () => {
+    const { ws, table } = totalled();
+    const column = table.getColumn(2);
+    column.totalsRowFunction = 'max';
+    expect(column.totalsRowResult).toBeUndefined();
+    column.totalsRowResult = 8;
+    column.name = 'd';
+    table.addRow([1, 2, 8]);
+    table.commit();
+    expect(ws.getCell('C5').value).toEqual({
+      formula: 'SUBTOTAL(104,T[d])',
+      result: 8,
+    });
+  });
+
+  it('is refused where no cell would hold it, changing nothing', () => {
+    const { ws, table } = totalled();
+    const column = table.getColumn(1);
+    expect(() => {
+      column.totalsRowResult = { formula: 'A1' } as never;
+    }).toThrow(/cannot be another formula/);
+    table.getColumn(0).totalsRowResult = 3;
+    expect(() => table.commit()).toThrow(/column "a" .* adds nothing up/);
+    const other = totalled();
+    other.table.getColumn(1).totalsRowResult = 3;
+    other.table.headerRow = false;
+    expect(() => other.table.commit()).toThrow(/commit that first/);
+    expect(ws.getCell('B4').value).toEqual(total(7));
+    expect(other.ws.getCell('B4').value).toEqual(total(7));
+  });
+
+  it('says nothing of a table with no totals row, or a column going in', () => {
+    const ws = new Workbook().addWorksheet('S');
+    const table = ws.addTable({
+      name: 'T',
+      ref: 'A1',
+      columns: [{ name: 'a' }, { name: 'b', totalsRowResult: 7 }],
+      rows: [[1, 2]],
+    });
+    expect(table.getColumn(1).totalsRowResult).toBeUndefined();
+    table.addColumn({ name: 'c' }, [3], 2);
+    expect(() => table.getColumn(2).totalsRowResult).toThrow(
+      /not on the sheet until commit/,
+    );
+    expect(() => table.getColumn(9).totalsRowResult).toThrow(/no column 9/);
+    table.getColumn(1).totalsRowResult = 7;
+    expect(() => table.commit()).toThrow(/adds nothing up in a totals row/);
+  });
+});

@@ -196,13 +196,28 @@ const DEFAULTS: Record<string, Record<string, unknown> | undefined> = {
   iconSet: ICON_SET_DEFAULTS,
 };
 
+/**
+ * A range of whole columns or rows (`A:C`, `1:3`) as the cells it holds,
+ * which is how every other range of a sheet is said; any other as it is.
+ */
+function cellsOf(range: string): string {
+  const columns = /^\$?([a-z]+):\$?([a-z]+)$/i.exec(range);
+  if (columns) return `${columns[1]}1:${columns[2]}${MAX_ROW}`;
+  const rows = /^\$?(\d+):\$?(\d+)$/.exec(range);
+  return rows ? `A${rows[1]}:${LAST_COLUMN}${rows[2]}` : range;
+}
+
+/** The last row and column of a sheet. */
+const MAX_ROW = 1_048_576;
+const LAST_COLUMN = 'XFD';
+
 /** The ranges of a `ref`, which ExcelJS writes as the file does: space-separated. */
 export function refRanges(ref: string): string[] {
   if (typeof ref !== 'string')
     throw new XcellError(
       `a conditional formatting needs a ref, not ${JSON.stringify(ref)}`,
     );
-  const ranges = ref.split(/\s+/).filter(Boolean);
+  const ranges = ref.split(/\s+/).filter(Boolean).map(cellsOf);
   if (ranges.length === 0)
     throw new XcellError('a conditional formatting needs a ref');
   return ranges;

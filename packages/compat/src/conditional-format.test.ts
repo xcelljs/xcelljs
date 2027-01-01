@@ -101,6 +101,16 @@ describe('the types ExcelJS declares', () => {
 });
 
 describe('the ref a conditional formatting covers', () => {
+  it('may be whole columns or rows, said as the cells they hold', () => {
+    expect(refRanges('A:C $d:$D 1:3 $2:$2 B2')).toEqual([
+      'A1:C1048576',
+      'd1:D1048576',
+      'A1:XFD3',
+      'A2:XFD2',
+      'B2',
+    ]);
+  });
+
   it('is one range or several, spelled as the file spells them', () => {
     expect(refRanges('A1:E7')).toEqual(['A1:E7']);
     // ExcelJS hands `ref` straight to `sqref`, which separates ranges with

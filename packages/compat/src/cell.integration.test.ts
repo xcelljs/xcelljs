@@ -182,8 +182,13 @@ describe('a cell’s model, through a file', () => {
     sheet.getCell('A1').note = { texts: [{ text: 'a', font: { bold: true } }] };
     const wb = await reread(first);
     const cell = wb.getWorksheet('S')!.getCell('A1');
-    // A box that says nothing about its insets reads as `NaN` there,
-    // as it does in ExcelJS; the model still says what the cell says.
+    expect(cell.model.comment!.note.margins!.inset![0]).toBe(0.13);
+    // One asked to be spaced its own way, which then does not say how,
+    // reads as `NaN`, as it does in ExcelJS, and is no change either.
+    cell.note = {
+      texts: [{ text: 'a', font: { bold: true } }],
+      margins: { insetmode: 'custom' },
+    };
     expect(cell.model.comment!.note.margins!.inset![0]).toBeNaN();
     const model = cell.model;
     cell.model = model;

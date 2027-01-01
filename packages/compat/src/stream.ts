@@ -1069,7 +1069,8 @@ export class WorksheetWriter {
         cells.length > 0 ||
         held.hasOwnStyle ||
         held.height !== undefined ||
-        held.hidden
+        held.hidden ||
+        held.outlineLevel !== 0
           ? values
           : undefined,
       cells,
@@ -1079,17 +1080,11 @@ export class WorksheetWriter {
   /** What the row itself says. */
   private rowOptions(row: number): RowOptions {
     const held = this.buffer.core.row(row);
-    // The file says the deepest level a sheet groups to ahead of its
-    // rows, and ExcelJS's streamed sheet has no surface for it — it
-    // writes `outlineLevelRow="0"` and groups the rows anyway.
-    if (held.outlineLevel !== 0)
-      throw new XcellError(
-        `@xcelljs/compat does not support grouping the rows of a streaming sheet yet (row ${row} of "${this.name}"); see https://xcelljs.github.io/xcelljs/migration`,
-      );
     return {
       row,
       ...(held.height === undefined ? {} : { height: held.height }),
       ...(held.hidden ? { hidden: true } : {}),
+      ...(held.outlineLevel === 0 ? {} : { outlineLevel: held.outlineLevel }),
       ...(held.hasOwnStyle ? { style: held.style } : {}),
     };
   }

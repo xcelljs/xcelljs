@@ -92,19 +92,19 @@ ExcelJS README의 예제가 compat에서도 동작하는지 테스트로 확인�
 
 **멤버.** 값을 읽거나 대입하면 오류가 발생합니다.
 
-| 대상                 | 멤버                                                                                                                                    | 대안                                                                    |
-| -------------------- | --------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
-| 워크북               | `model`·`media` 대입, `clearThemes`                                                                                                     | 필요한 속성만 수정하고 이미지는 `addImage`로 추가                       |
-| 워크시트             | `model` 대입                                                                                                                            | 필요한 속성만 수정                                                      |
-| 행                   | `destroy`, `getCellEx`                                                                                                                  | `ws.spliceRows`, `getCell`                                              |
-| 셀                   | `destroy`, `unmerge`                                                                                                                    | `value`에 `null` 대입. 병합 해제는 `ws.unMergeCells`                    |
-| `ws.pageSetup`       | `rowBreaks`, `colBreaks`                                                                                                                | `row.addPageBreak()`                                                    |
-| `wb.definedNames`    | `getMatrix`, `normaliseMatrix`                                                                                                          | `getRanges`, `forEach`                                                  |
-| 표                   | `cacheState`, `store`, `load`, `validate`. `ref`, `tableRef`, `displayName`, `model` 대입                                               | `commit()`과 행·열·이름 관련 멤버. 표의 위치는 바꿀 수 없음             |
-| 표의 열              | `style`·`totalsRowResult` 대입                                                                                                          | `addTable`에서 열의 `style` 지정. 요약 결과는 Excel이 파일을 열 때 계산 |
-| 스트리밍 쓰기        | `addStyles`, `addThemes`, `addOfficeRels`, `addContentTypes`, `addApp`, `addCore`, `addSharedStrings`, `addWorkbookRels`, `addWorkbook` | 호출할 필요 없음. ExcelJS가 `commit()` 과정에서 내부적으로 쓰는 멤버    |
-| 스트리밍 쓰기의 시트 | `destroy`, `model`, `stream`                                                                                                            | `commit()`                                                              |
-| 스트리밍 읽기        | `styles`, 그 시트의 `destroy`                                                                                                           | 셀의 스타일(`styles: 'cache'`)                                          |
+| 대상                 | 멤버                                                                                                                                    | 대안                                                                 |
+| -------------------- | --------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------- |
+| 워크북               | `model`·`media` 대입, `clearThemes`                                                                                                     | 필요한 속성만 수정하고 이미지는 `addImage`로 추가                    |
+| 워크시트             | `model` 대입                                                                                                                            | 필요한 속성만 수정                                                   |
+| 행                   | `destroy`, `getCellEx`                                                                                                                  | `ws.spliceRows`, `getCell`                                           |
+| 셀                   | `destroy`, `unmerge`                                                                                                                    | `value`에 `null` 대입. 병합 해제는 `ws.unMergeCells`                 |
+| `ws.pageSetup`       | `rowBreaks`, `colBreaks`                                                                                                                | `row.addPageBreak()`                                                 |
+| `wb.definedNames`    | `getMatrix`, `normaliseMatrix`                                                                                                          | `getRanges`, `forEach`                                               |
+| 표                   | `cacheState`, `store`, `load`, `validate`. `ref`, `tableRef`, `displayName`, `model` 대입                                               | `commit()`과 행·열·이름 관련 멤버. 표의 위치는 바꿀 수 없음          |
+| 표의 열              | `style` 대입                                                                                                                            | `addTable`에서 열의 `style` 지정                                     |
+| 스트리밍 쓰기        | `addStyles`, `addThemes`, `addOfficeRels`, `addContentTypes`, `addApp`, `addCore`, `addSharedStrings`, `addWorkbookRels`, `addWorkbook` | 호출할 필요 없음. ExcelJS가 `commit()` 과정에서 내부적으로 쓰는 멤버 |
+| 스트리밍 쓰기의 시트 | `destroy`, `model`, `stream`                                                                                                            | `commit()`                                                           |
+| 스트리밍 읽기        | `styles`, 그 시트의 `destroy`                                                                                                           | 셀의 스타일(`styles: 'cache'`)                                       |
 
 **옵션과 값.** 다음도 지원하지 않습니다.
 
@@ -115,7 +115,7 @@ ExcelJS README의 예제가 compat에서도 동작하는지 테스트로 확인�
   사용하세요. 범위로 지정할 때는 두 셀 이상이어야 합니다.
 - 파일을 읽을 때 `maxRows`, `maxCols`, `base64`, `ignoreNodes`와 xcelljs 자체 옵션인 `limits`를 제외한 다른
   옵션.
-- 스트리밍 쓰기에서 행의 `outlineLevel`과 `addRow`의 행 스타일. `zip` 옵션은 `forceZip64`만 지원합니다. ExcelJS와
+- 스트리밍 쓰기에서 `addRow`의 행 스타일. `zip` 옵션은 `forceZip64`만 지원합니다. ExcelJS와
   마찬가지로 `addTable`, `addImage`, `spliceRows`는 없습니다.
 - 스트리밍 읽기에서 `hyperlinks`와 `entries` 옵션의 `'emit'` 값.
 - UTF-8이 아닌 `csv.writeFile`의 `encoding`.
@@ -158,6 +158,9 @@ ExcelJS README의 예제가 compat에서도 동작하는지 테스트로 확인�
 
 - **`cell.font` 등은 셀에 직접 지정한 스타일만 반환합니다.** 워크북 기본값을 그대로 쓰는 속성은 파일에서 읽은
   셀이든 새로 만든 셀이든 `null`입니다.
+- **공유 수식의 첫 셀은 `{ formula }`로 읽힙니다.** ExcelJS가 덧붙이는 `ref`와 `shareType`은 나오지 않습니다.
+  그래서 읽은 값을 다른 셀에 대입해도 그 셀만 바뀝니다.
+- **열 전체에 지정한 조건부 서식은 셀 범위로 읽힙니다.** `A:A`는 `A1:A1048576`이 됩니다.
 - **`row.font = …`는 이미 있는 셀에, `row.style = …`은 이후에 만드는 셀에만 적용됩니다.** ExcelJS와 같은
   동작이며 열도 마찬가지입니다.
 - **셀 값으로 쓸 수 없는 객체는 JSON 문자열로 저장합니다.** ExcelJS와 같은 동작입니다. `cell.value = { num: 7 }`을

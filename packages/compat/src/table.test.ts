@@ -267,8 +267,8 @@ describe('the table compat gives the core', () => {
 
   it('names what it cannot carry', () => {
     expect(() =>
-      planTable(base({ columns: [{ name: 'a', totalsRowResult: 6 }] })),
-    ).toThrow(/`totalsRowResult` in a table column/);
+      planTable(base({ columns: [{ name: 'a', format: 6 }] })),
+    ).toThrow(/`format` in a table column/);
     expect(() => planTable(base({ style: { showBanding: true } }))).toThrow(
       /`showBanding` in a table's style/,
     );

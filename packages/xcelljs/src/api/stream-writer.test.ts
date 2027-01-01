@@ -270,8 +270,8 @@ describe('WorkbookWriter rules', () => {
       await expect(ws.addRow(['x'], { height: -1 })).rejects.toThrow(
         /row height/,
       );
-      await expect(ws.addRow(['x'], { outlineLevel: 1 })).rejects.toThrow(
-        /outlineLevelRow = 1/,
+      await expect(ws.addRow(['x'], { outlineLevel: 8 })).rejects.toThrow(
+        /outline level/,
       );
       await ws.addRow(['c']);
       await writer.close();

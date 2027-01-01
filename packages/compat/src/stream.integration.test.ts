@@ -832,13 +832,21 @@ describe('a streamed workbook', () => {
     ]);
   });
 
-  it('says it cannot group the rows of a streamed sheet', async () => {
-    const wb = new stream.xlsx.WorkbookWriter({ stream: sink() });
+  it('groups the rows of a streamed sheet', async () => {
+    const out = sink();
+    const wb = new stream.xlsx.WorkbookWriter({ stream: out });
     const ws = wb.addWorksheet('S');
-    const row = ws.addRow(['a']);
-    row.outlineLevel = 1;
-    expect(() => row.commit()).toThrow(/grouping the rows/);
-    await expect(wb.commit()).rejects.toThrow(/grouping the rows/);
+    ws.addRow(['a']).commit();
+    ws.addRow(['b']).outlineLevel = 1;
+    // A row with no cell is written for its level alone.
+    ws.getRow(3).outlineLevel = 2;
+    await wb.commit();
+    const back = new Workbook();
+    await back.xlsx.load(out.bytes());
+    const sheet = back.getWorksheet('S')!;
+    expect([1, 2, 3].map((row) => sheet.getRow(row).outlineLevel)).toEqual([
+      0, 1, 2,
+    ]);
   });
 
   it('stops where the stream it is writing to fails', async () => {

@@ -39,9 +39,6 @@ describe('an array formula', () => {
       ws.getCell('A1').value = { formula: 'B1', shareType: 'array' };
     }).toThrow(/needs the `ref`/);
     expect(() => {
-      ws.getCell('A1').value = { formula: 'B1', ref: 'A1:A2' };
-    }).toThrow(/needs `shareType/);
-    expect(() => {
       ws.getCell('A1').value = {
         formula: 'B1',
         shareType: 'tall' as never,
@@ -57,6 +54,19 @@ describe('an array formula', () => {
     };
     expect(ws.getCell('A2').value).toEqual({ sharedFormula: 'A1' });
     expect(ws.getCell('A2').formula).toBe('B2');
+  });
+});
+
+describe('a `ref` with no `shareType`', () => {
+  it('leaves a formula of its own, which others can share', () => {
+    // As ExcelJS 4.4.0 wrote it (2027-01-02): the cells of the range stay
+    // as they were.
+    const ws = new Workbook().addWorksheet('S');
+    ws.getCell('A1').value = { formula: 'B1', ref: 'A1:A3', result: 1 };
+    ws.getCell('A2').value = { sharedFormula: 'A1' };
+    expect(ws.getCell('A1').value).toEqual({ formula: 'B1', result: 1 });
+    expect(ws.getCell('A2').formula).toBe('B2');
+    expect(ws.getCell('A3').value).toBeNull();
   });
 });
 

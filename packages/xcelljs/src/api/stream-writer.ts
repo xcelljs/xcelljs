@@ -121,7 +121,7 @@ export interface RowOptions {
   readonly row?: number;
   readonly height?: number;
   readonly hidden?: boolean;
-  /** Outline level 0–7. Set {@link SheetWriter.outlineLevelRow} first for levels above 0. */
+  /** Outline level 0–7. */
   readonly outlineLevel?: number;
   /** The row's default style (see {@link Row.style}). */
   readonly style?: StyleInput;
@@ -1134,7 +1134,7 @@ export class SheetWriter {
 
   /**
    * The highest row outline level this sheet will use (written ahead of the
-   * rows). Rows with a higher level are refused.
+   * rows). Excel groups the rows without it as well.
    */
   set outlineLevelRow(level: number) {
     checkOutlineLevel(level);
@@ -1321,14 +1321,10 @@ export class SheetWriter {
     if (options.height !== undefined) row.height = options.height;
     if (options.hidden !== undefined) row.hidden = options.hidden;
     if (options.outlineLevel !== undefined) {
-      const declared = Number(
-        this.part.sheetFormatAttribute('outlineLevelRow') ?? 0,
-      );
+      // The sheet may say how deep its rows go ahead of them, and need not:
+      // Excel looks at the rows, and shows the groups of a sheet that says
+      // nothing, or too little, all the same (Excel 16.118.1, 2027-01-02).
       checkOutlineLevel(options.outlineLevel);
-      if (options.outlineLevel > declared)
-        throw new WriteError(
-          `row ${index} has outline level ${options.outlineLevel}; set sheet.outlineLevelRow = ${options.outlineLevel} before the first row`,
-        );
       row.outlineLevel = options.outlineLevel;
     }
     if (options.style) row.style = options.style;

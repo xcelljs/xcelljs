@@ -38,6 +38,7 @@ import type {
   TableColumnMove,
   TableColumnRename,
   TableModel,
+  TableResultEdit,
   TableRowEdit,
   TableStyleEdit,
   TableTotalEdit,
@@ -90,7 +91,7 @@ import {
   tableName,
   toCoreStyleEdit,
 } from './table';
-import { isSharedFormulaValue, partOf } from './value';
+import { fromCoreValue, isSharedFormulaValue, partOf } from './value';
 import { fromCoreView, toCoreView } from './view';
 import { modelOfSheet } from './worksheet-model';
 
@@ -3201,7 +3202,8 @@ export class Worksheet {
    * the rows. A refused table leaves the sheet exactly as it was.
    */
   addTable(model: TableLike): Table {
-    const { input, footprint, clear, data, styles, range } = planTable(model);
+    const { input, footprint, clear, data, styles, results, range } =
+      planTable(model);
     // The core turns down a table that lands on another, but the cells go
     // in before it is asked, and clearing a cell in another table's totals
     // row takes that column's total off — a change that lives in the other
@@ -3274,6 +3276,7 @@ export class Worksheet {
             (cell as unknown as Record<string, unknown>)[part] = value;
         }
       this.core.addTable(input);
+      this.writeTotalResults(input.name, results);
     } catch (error) {
       this.restoreCells(before);
       throw error;
@@ -3559,6 +3562,7 @@ export class Worksheet {
     totalsRow: boolean | undefined,
     headerRow: boolean | undefined,
     buttons: readonly TableButtonEdit[],
+    results: readonly TableResultEdit[],
   ): void {
     this.fresh(); // before what this writes counts as all there was
     const entry = this.tableEntry(name);
@@ -3900,6 +3904,7 @@ export class Worksheet {
     if (headerRow !== undefined) this.core.setTableHeaderRow(held, headerRow);
     for (const { index, total } of totals)
       this.core.setTableTotal(held, index, total);
+    this.writeTotalResults(held, results);
     // How the table is drawn writes no cell, so it can go beside the
     // totals, before the names take the formulas along.
     if (style !== undefined)
@@ -4038,6 +4043,42 @@ export class Worksheet {
    * formula it would rewrite that Excel would leave as it is, or
    * `undefined`.
    */
+  /**
+   * Keeps what each total comes to beside its formula. Only a formula has
+   * a result: a totals cell holding a label or nothing is left alone.
+   */
+  private writeTotalResults(
+    held: string,
+    results: readonly TableResultEdit[],
+  ): void {
+    for (const { index, result } of results) {
+      const cell = this.totalsCell(held, index);
+      const value = cell.value;
+      if (value.kind !== 'formula') continue;
+      const { result: _old, ...formula } = value;
+      // The core lets nobody write into a totals cell, since Excel reads it
+      // from the table; the formula it reads stays as it is here.
+      cell.putAsRead(result === undefined ? formula : { ...formula, result });
+    }
+  }
+
+  /** The totals cell of one column of the table the core calls `held`. */
+  private totalsCell(held: string, index: number): CoreCell {
+    const { ref } = this.core.tables.find((table) => table.name === held)!;
+    const range = parseRange(ref)!;
+    return this.core.cell(range.bottom, range.left + index);
+  }
+
+  /** @internal What the total of a table's column comes to, if it is said. */
+  tableTotalResult(name: string, index: number): CompatResult | undefined {
+    const entry = this.tableEntry(name);
+    if (!entry.totalsRow) return undefined;
+    const value = fromCoreValue(this.totalsCell(entry.name, index).value);
+    return typeof value === 'object' && value !== null && 'formula' in value
+      ? value.result
+      : undefined;
+  }
+
   /** Whether writing `rows` would move the table's totals row. */
   private movesTotalsRow(
     entry: ReturnType<Worksheet['tableEntry']>,

@@ -37,11 +37,10 @@ async function partOf(wb: Workbook, name: string): Promise<string | undefined> {
 
 /**
  * The box ExcelJS reads for a note compat wrote without shaping one:
- * Excel's own box, which says nothing about its insets (`[NaN]`) and
- * writes both `WithCells` elements (`absolute`).
+ * Excel's own box, which says nothing about its insets and writes both `WithCells` elements (`absolute`).
  */
 const PLAIN_READ = {
-  margins: { insetmode: 'auto', inset: [Number.NaN] },
+  margins: { insetmode: 'auto', inset: [0.13, 0.13, 0.25, 0.25] },
   protection: {},
   editAs: 'absolute',
 };
@@ -301,6 +300,26 @@ describe('a note on a cell', () => {
     expect(vml).not.toContain('inset="');
   });
 
+  it('says ExcelJS’s own spacing where Excel spaces the box', async () => {
+    // ExcelJS 4.4.0 gives these back from its own file (2027-01-02). They
+    // are left out of the file here, since they mean Excel's own.
+    const wb = new Workbook();
+    const ws = wb.addWorksheet('S');
+    const margins = {
+      insetmode: 'auto' as const,
+      inset: [0.13, 0.13, 0.25, 0.25],
+    };
+    const texts = [{ text: 'x', font: { bold: true } }];
+    ws.getCell('A1').value = 1;
+    ws.getCell('A1').note = { texts, margins };
+    const back = (await reread(wb)).getWorksheet('S')!;
+    for (const sheet of [ws, back])
+      expect(sheet.getCell('A1').note).toMatchObject({ margins });
+    expect(await partOf(wb, 'xl/drawings/vmlDrawing1.vml')).not.toContain(
+      'inset="',
+    );
+  });
+
   it('takes its box along when a splice pushes it', async () => {
     const wb = new Workbook();
     const ws = wb.addWorksheet('S');
@@ -318,7 +337,7 @@ describe('a note on a cell', () => {
       texts: [{ text: 'boxed', font: { bold: true } }],
       editAs: 'twoCells',
       protection: { locked: 'False', lockText: 'False' },
-      margins: { insetmode: 'auto', inset: [Number.NaN] },
+      margins: { insetmode: 'auto', inset: [0.13, 0.13, 0.25, 0.25] },
     });
   });
 
