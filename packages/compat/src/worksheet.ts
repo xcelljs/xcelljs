@@ -317,11 +317,34 @@ export function checkWhole(what: string, value: number, least: number): void {
     );
 }
 
-function checkRowStyle(style: string | undefined): void {
-  if (style !== undefined && style !== 'n')
-    throw new XcellError(
-      `@xcelljs/compat does not support the row style ${JSON.stringify(style)} yet; see https://xcelljs.github.io/xcelljs/migration`,
-    );
+/** Where a new row takes its format from, and whether from empty cells too. */
+interface RowStyleSource {
+  readonly from: 'above' | 'below';
+  readonly empty: boolean;
+}
+
+/**
+ * ExcelJS's word for the format of a new row: `'i'` takes it from the row
+ * above and `'o'` from the one below, with a `+` from their empty cells
+ * too; `'n'`, and saying nothing, takes none. ExcelJS reads the first
+ * letter and lets any other word pass for `'n'`, which is refused here.
+ */
+function rowStyleSource(style: string | undefined): RowStyleSource | undefined {
+  switch (style) {
+    case undefined:
+    case 'n':
+      return undefined;
+    case 'i':
+    case 'i+':
+      return { from: 'above', empty: style === 'i+' };
+    case 'o':
+    case 'o+':
+      return { from: 'below', empty: style === 'o+' };
+    default:
+      throw new XcellError(
+        `a row style is 'i', 'i+', 'o', 'o+' or 'n', not ${JSON.stringify(style)}`,
+      );
+  }
 }
 
 export interface Definition {
@@ -2028,12 +2051,12 @@ export class Worksheet {
   }
 
   /**
-   * Writes the values after the last row, and gives that row back.
-   * ExcelJS's `style` argument (`'i'`, to take the style of the row above)
-   * is not here yet, so it is refused rather than ignored.
+   * Writes the values after the last row, and gives that row back. With
+   * the style `'i'` it takes the format of the row above, as in {@link
+   * insertRow}; `'o'` finds no row below the last one and takes none.
    */
   addRow(values: RowValues, style?: string): Row {
-    checkRowStyle(style);
+    const source = rowStyleSource(style);
     // Asking for the row counts it as handed out, which is where the next
     // `addRow` goes; a row the write turns down must not move that.
     const before = this.touched;
@@ -2044,12 +2067,40 @@ export class Worksheet {
       this.touched = before;
       throw error;
     }
+    if (source?.from === 'above')
+      this.copyRowFormat(row.number - 1, row.number, source.empty);
     return row;
   }
 
   addRows(rows: readonly RowValues[], style?: string): Row[] {
-    checkRowStyle(style);
-    return rows.map((values) => this.addRow(values));
+    rowStyleSource(style); // before the first of them is written
+    return rows.map((values) => this.addRow(values, style));
+  }
+
+  /**
+   * Gives row `to` the format of row `from`: the row's own, its height,
+   * and that of each cell it holds — one holding a value or under a merge,
+   * and with `empty` one holding only a format too. Where the sheet has no
+   * row `from` there is nothing to take, and the row stays as it is.
+   */
+  private copyRowFormat(from: number, to: number, empty: boolean): void {
+    if (!this.holdsRow(from)) return;
+    const source = this.core.row(from);
+    const taken = new Map<number, CellStyle>();
+    const take = (col: number): void => {
+      taken.set(col, this.effectiveStyle(this.core.cell(from, col)));
+    };
+    for (const [col] of this.rowCells(from)) take(col);
+    if (empty) for (const col of this.core.rowCells(from)) take(col);
+    if (source.hasOwnStyle) {
+      this.ownRowStyle(to, fullPatch(source.style));
+      this.nameRowParts(to, this.rowParts.get(from) ?? EMPTY_PARTS);
+    }
+    if (source.height !== undefined) this.getRow(to).height = source.height;
+    for (const [col, style] of taken) {
+      this.core.cell(to, col).style = fullPatch(style);
+      this.cellStyled(to, col);
+    }
   }
 
   /**
@@ -2396,22 +2447,32 @@ export class Worksheet {
   }
 
   /**
-   * Puts a row in at `pos`, moving the rest down, and gives it back.
-   * ExcelJS's `style` argument (`'i'`, `'o'`, `'i+'`, `'o+'`: take the
-   * formatting of the row above or below) is not here yet, so it is
-   * refused rather than ignored; `'n'`, the default, is what the core
-   * does — a new row takes no formatting.
+   * Puts a row in at `pos`, moving the rest down, and gives it back. It
+   * takes no format unless `style` says where from: `'i'` the row above,
+   * `'o'` the row below, their height with it, and `'i+'` or `'o+'` the
+   * format of their empty cells as well.
    */
   insertRow(pos: number, value: RowValues, style?: string): Row {
-    checkRowStyle(style);
-    this.spliceRows(pos, 0, value);
+    this.insertRows(pos, [value], style);
     return this.getRow(pos);
   }
 
-  /** The same for several rows at once. */
+  /**
+   * The same for several rows at once. With `'i'` each takes the format of
+   * the row above them all; with `'o'` the first takes that of the first
+   * row below them, the second that of the second, and so on, as in
+   * ExcelJS (4.4.0 measured, 2027-01-02).
+   */
   insertRows(pos: number, values: readonly RowValues[], style?: string): Row[] {
-    checkRowStyle(style);
+    const source = rowStyleSource(style);
     this.spliceRows(pos, 0, ...values);
+    if (source)
+      for (let i = 0; i < values.length; i++)
+        this.copyRowFormat(
+          source.from === 'above' ? pos - 1 : pos + values.length + i,
+          pos + i,
+          source.empty,
+        );
     return this.getRows(pos, values.length) ?? [];
   }
 

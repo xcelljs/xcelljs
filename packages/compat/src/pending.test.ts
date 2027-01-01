@@ -65,10 +65,10 @@ describe('what compat does not carry yet', () => {
       workbook.addWorksheet('S', { orientation: 'x' } as never),
     ).toThrow(/addWorksheet options/);
     const sheet = workbook.addWorksheet('S');
-    // README: `addRow(rowValues, 'i')` — take the style of the row above.
-    expect(() => sheet.addRow(['a'], 'i')).toThrow(/row style "i"/);
-    expect(() => sheet.addRows([['a']], 'i')).toThrow(/row style "i"/);
-    expect(sheet.addRow(['a'], 'n').number).toBe(1);
+    // ExcelJS's streaming sheet ignores the style of the row above.
+    const streamed = new WorkbookWriter().addWorksheet('S');
+    expect(() => streamed.addRow(['a'], 'i')).toThrow(/row style "i"/);
+    expect(streamed.addRow(['a'], 'n').number).toBe(1);
     // A column definition carrying something compat does not know would
     // otherwise be dropped without a word.
     expect(() => {

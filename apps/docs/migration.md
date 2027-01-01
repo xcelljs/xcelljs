@@ -111,12 +111,11 @@ The examples of the ExcelJS README run as tests in this repository.
 
 - `addWorksheet` takes `properties`, `views`, `pageSetup`, `headerFooter` and `state`;
   others are refused.
-- `insertRow` with the row style `'i'` or `'o'`. Insert, then set the style.
 - A table with no rows of data, which Excel does not open, and a row longer than the
   table is wide.
 - `ws.addImage(id, 'B2')`. For a picture at one cell give `{ tl, ext }`; a range
   covers two cells or more.
-- A streaming writer takes no `outlineLevel` on its rows, and of `zip` only
+- A streaming writer takes no `outlineLevel` on its rows, no row style in `addRow`, and of `zip` only
   `forceZip64`. As in ExcelJS, it has no `addTable`, `addImage` or `spliceRows`.
 - A streaming reader takes no `'emit'` for `hyperlinks` or `entries`.
 - `encoding` for `csv.writeFile`, unless it is UTF-8.

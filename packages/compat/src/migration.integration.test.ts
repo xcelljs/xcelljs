@@ -84,7 +84,6 @@ describe('apps/docs/migration.md', () => {
       'another option of addWorksheet',
       () => sheet().wb.addWorksheet('T', { orientation: 'x' } as never),
     ],
-    ["the row style 'i'", () => sheet().ws.insertRow(2, [], 'i' as never)],
     ['a table with no rows', () => sheet().ws.addTable(table([]))],
     [
       'a row too long for its table',

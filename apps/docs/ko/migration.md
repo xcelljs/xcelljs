@@ -109,11 +109,10 @@ ExcelJS README의 예제가 compat에서도 동작하는지 테스트로 확인�
 
 - `addWorksheet`는 `properties`, `views`, `pageSetup`, `headerFooter`, `state` 옵션만 지원합니다. 다른 옵션을
   넘기면 오류가 발생합니다.
-- `insertRow`의 행 스타일 옵션 `'i'`와 `'o'`. 행을 삽입한 다음 스타일을 지정하세요.
 - 데이터 행이 없는 표(Excel에서 열리지 않습니다)와 표의 열보다 값이 많은 행.
 - `ws.addImage(id, 'B2')`처럼 셀 하나만 지정한 이미지. 이미지를 셀 하나에 배치하려면 `{ tl, ext }`를
   사용하세요. 범위로 지정할 때는 두 셀 이상이어야 합니다.
-- 스트리밍 쓰기에서 행의 `outlineLevel`. `zip` 옵션은 `forceZip64`만 지원합니다. ExcelJS와
+- 스트리밍 쓰기에서 행의 `outlineLevel`과 `addRow`의 행 스타일. `zip` 옵션은 `forceZip64`만 지원합니다. ExcelJS와
   마찬가지로 `addTable`, `addImage`, `spliceRows`는 없습니다.
 - 스트리밍 읽기에서 `hyperlinks`와 `entries` 옵션의 `'emit'` 값.
 - UTF-8이 아닌 `csv.writeFile`의 `encoding`.

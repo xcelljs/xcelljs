@@ -863,7 +863,13 @@ export class WorksheetWriter {
     this.owner.check();
     if (this.ending)
       throw new XcellError(`sheet "${this.name}" is already committed`);
-    return this.buffer.addRow(values, style);
+    // The row above may have been written out already, with its format.
+    // ExcelJS's streaming sheet takes no style here and ignores one.
+    if (style !== undefined && style !== 'n')
+      throw new XcellError(
+        `@xcelljs/compat does not support the row style ${JSON.stringify(style)} on a streaming sheet; see https://xcelljs.github.io/xcelljs/migration`,
+      );
+    return this.buffer.addRow(values);
   }
 
   /** Writes out the rows this sheet holds and closes it. */

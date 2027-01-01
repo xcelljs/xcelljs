@@ -764,19 +764,130 @@ describe('putting one row in', () => {
     expect(ws.getCell(1_048_576, 1).value).toBe('a');
   });
 
-  it('refuses the formatting ExcelJS copies, which it cannot do yet', () => {
+  it('refuses a row style there is no such of, writing nothing', () => {
     const ws = sheet();
-    for (const style of ['i', 'o', 'i+', 'o+'])
-      expect(() => ws.insertRow(2, ['a'], style)).toThrow(
-        /does not support the row style/,
-      );
-    expect(() => ws.insertRows(2, [['a']], 'i')).toThrow(
-      /does not support the row style/,
-    );
+    for (const style of ['x', '', 'iz', null as never]) {
+      expect(() => ws.insertRow(2, ['a'], style)).toThrow(/a row style is/);
+      expect(() => ws.insertRows(2, [['a']], style)).toThrow(/a row style is/);
+      expect(() => ws.addRow(['a'], style)).toThrow(/a row style is/);
+      expect(() => ws.addRows([['a']], style)).toThrow(/a row style is/);
+    }
     expect(ws.rowCount).toBe(8);
     // A new row takes no formatting, which is ExcelJS's own default.
     ws.getRow(1).font = { bold: true };
     ws.insertRow(2, ['a'], 'n');
     expect(ws.getCell('A2').font).toBeNull();
+  });
+});
+
+// Every answer here is ExcelJS's own (4.4.0 measured, 2027-01-02).
+describe('the row style of a row put in', () => {
+  /** A row bold all over but for B1 and the empty C1, over a plain one. */
+  function styled(): Worksheet {
+    const ws = new Workbook().addWorksheet('S');
+    ws.getColumn(4).font = { size: 33 };
+    ws.addRow([1, 2, null, 4]);
+    ws.addRow([5, 6]);
+    ws.getRow(1).font = { bold: true };
+    ws.getRow(1).height = 21;
+    ws.getCell('B1').font = { italic: true };
+    ws.getCell('C1').font = { underline: true };
+    ws.getCell('A2').font = { size: 8 };
+    ws.getRow(2).height = 50;
+    return ws;
+  }
+  const fonts = (ws: Worksheet, row: number) =>
+    [1, 2, 3, 4, 5].map((col) => ws.getCell(row, col).font);
+  const bold = { bold: true };
+
+  it('takes the format and the height of the row above', () => {
+    const ws = styled();
+    const row = ws.insertRow(2, ['a', 'b', 'c', 'd', 'e'], 'i');
+    expect([row.height, row.font]).toEqual([21, bold]);
+    expect(fonts(ws, 2)).toEqual([bold, { italic: true }, null, bold, null]);
+    // The copy is the new row's own.
+    ws.getCell('A2').font = { size: 5 };
+    expect(ws.getCell('A1').font).toEqual(bold);
+  });
+
+  it('takes it from the empty cells too with a +', () => {
+    const ws = styled();
+    ws.insertRow(2, ['a', 'b', 'c'], 'i+');
+    expect(fonts(ws, 2).slice(0, 3)).toEqual([
+      bold,
+      { italic: true },
+      { underline: true },
+    ]);
+  });
+
+  it('takes it from the row below', () => {
+    const ws = styled();
+    const row = ws.insertRow(2, ['a', 'b'], 'o');
+    expect([row.height, row.font]).toEqual([50, null]);
+    expect(fonts(ws, 2).slice(0, 2)).toEqual([{ size: 8 }, null]);
+  });
+
+  it('gives each of several rows the one above, or its own one below', () => {
+    const heights = (pos: number, style: string) => {
+      const ws = new Workbook().addWorksheet('S');
+      for (let row = 1; row < 5; row++) {
+        ws.addRow([row]);
+        ws.getRow(row).height = row * 10;
+      }
+      ws.insertRows(pos, [['x'], ['y'], ['z']], style);
+      return [1, 2, 3, 4, 5, 6, 7].map((row) => ws.getRow(row).height);
+    };
+    expect(heights(2, 'o')).toEqual([10, 20, 30, 40, 20, 30, 40]);
+    expect(heights(3, 'i+')).toEqual([10, 20, 20, 20, 20, 30, 40]);
+  });
+
+  it('takes none where the sheet has no such row', () => {
+    const ws = styled();
+    expect(ws.insertRow(1, ['a'], 'i').height).toBeUndefined();
+    expect(ws.insertRow(9, ['a'], 'i').height).toBeUndefined();
+    expect(ws.insertRow(12, ['a'], 'o+').height).toBeUndefined();
+  });
+
+  it('adds rows after the last one in its format, never the one below', () => {
+    const ws = styled();
+    const rows = ws.addRows([['a'], ['b']], 'i');
+    expect(rows.map((row) => row.height)).toEqual([50, 50]);
+    expect(rows.map((row) => row.getCell(1).font)).toEqual([
+      { size: 8 },
+      { size: 8 },
+    ]);
+    expect(ws.addRow(['c'], 'o').height).toBeUndefined();
+  });
+
+  it('takes the format of a block', () => {
+    const ws = new Workbook().addWorksheet('S');
+    ws.addRow(['m', null, 3]);
+    ws.mergeCells('A1:B1');
+    ws.getCell('A1').font = bold;
+    ws.addRow(['x'], 'i');
+    expect([ws.getCell('A2').font, ws.getCell('B2').font]).toEqual([
+      bold,
+      bold,
+    ]);
+    ws.mergeCells('C2:C4');
+    ws.getCell('C2').font = { size: 7 };
+    ws.getCell('C2').value = 'block';
+    ws.insertRow(3, ['y'], 'i');
+    expect(ws.getCell('C3').master.address).toBe('C2');
+    expect(ws.getCell('C3').font).toEqual({ size: 7 });
+  });
+
+  it('keeps what it took in the file', async () => {
+    const ws = styled();
+    ws.insertRow(2, ['a', 'b'], 'i');
+    const back = new Workbook();
+    await back.xlsx.load(await ws.workbook.xlsx.writeBuffer());
+    const sheet = back.getWorksheet('S')!;
+    expect(sheet.getRow(2).height).toBe(21);
+    expect(fonts(sheet, 2).slice(0, 2)).toEqual([bold, { italic: true }]);
+    // And from a row that was read from one.
+    sheet.insertRow(3, ['c'], 'i');
+    expect([sheet.getRow(3).height, sheet.getRow(3).font]).toEqual([21, bold]);
+    expect(fonts(sheet, 3).slice(0, 2)).toEqual([bold, { italic: true }]);
   });
 });
