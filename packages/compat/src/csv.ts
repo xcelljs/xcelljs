@@ -21,6 +21,7 @@ import {
 
 import { dateReader, dateWriter } from './csv-date';
 import { isBytes, joined } from './input';
+import { refuse } from './pending';
 import { isHyperlinkValue, toCoreValue } from './value';
 
 /**
@@ -250,20 +251,6 @@ function isBare(
   throw new XcellError(
     `@xcelljs/compat quotes a CSV field with \`"\` or not at all; \`quote\` in \`${where}\` cannot be ${JSON.stringify(quote)}`,
   );
-}
-
-function refuse(
-  options: object | undefined,
-  carried: readonly string[],
-  what: string,
-): void {
-  for (const [key, value] of Object.entries(options ?? {})) {
-    if (value === undefined || value === null) continue;
-    if (!carried.includes(key))
-      throw new XcellError(
-        `@xcelljs/compat does not support \`${key}\` in ${what} yet; see https://xcelljs.github.io/xcelljs/migration`,
-      );
-  }
 }
 
 /**

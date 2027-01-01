@@ -30,3 +30,18 @@ function notYet(name: string): XcellError {
     `@xcelljs/compat does not support \`${name}\` yet; see https://xcelljs.github.io/xcelljs/migration`,
   );
 }
+
+/** Refuses an option there is no support for, rather than drop it unsaid. */
+export function refuse(
+  options: object | undefined,
+  carried: readonly string[],
+  what: string,
+): void {
+  for (const [key, value] of Object.entries(options ?? {})) {
+    if (value === undefined || value === null) continue;
+    if (!carried.includes(key))
+      throw new XcellError(
+        `@xcelljs/compat does not support \`${key}\` in ${what} yet; see https://xcelljs.github.io/xcelljs/migration`,
+      );
+  }
+}

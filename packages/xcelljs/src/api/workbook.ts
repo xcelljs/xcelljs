@@ -38,6 +38,14 @@ export interface ReadLimits extends ZipReadLimits {
    * count: it holds one row at a time.
    */
   maxCells: number;
+  /**
+   * How many rows one sheet may hold, all an Excel sheet has unless said
+   * otherwise. The rows the file writes are counted, not how far down
+   * they reach. Kept by {@link Workbook.read} only, as `maxCells` is.
+   */
+  maxRows: number;
+  /** How many cells one row may hold, counted and kept in the same way. */
+  maxRowCells: number;
 }
 
 /**
@@ -68,9 +76,7 @@ export class Workbook {
       input,
       options.limits ? { limits: options.limits } : {},
     );
-    return new Workbook(
-      await SpreadsheetDocument.open(pkg, options.limits?.maxCells),
-    );
+    return new Workbook(await SpreadsheetDocument.open(pkg, options.limits));
   }
 
   /** Worksheets in tab order. Chartsheets and dialog sheets are preserved but not listed. */

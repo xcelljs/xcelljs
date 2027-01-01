@@ -3438,6 +3438,27 @@ describe('how many cells a workbook may hold', () => {
     );
   });
 
+  it('counts the rows of each sheet, and the cells of each row', async () => {
+    const wb = new Workbook();
+    for (const name of ['One', 'Two']) {
+      const sheet = wb.addSheet(name);
+      // Counted as the file writes them, not by how far they reach.
+      sheet.cell('A1').value = 1;
+      sheet.cell('Z900').value = 1;
+      sheet.cell('AA900').value = 1;
+    }
+    const bytes = await wb.write();
+    const read = (limits: object) => Workbook.read(bytes, { limits });
+    expect((await read({ maxRows: 2, maxRowCells: 2 })).sheets).toHaveLength(2);
+    for (const maxRows of [1, Number.NaN])
+      await expect(read({ maxRows })).rejects.toThrow(
+        `a sheet holds more than ${maxRows} rows; read it with WorkbookReader, or raise limits.maxRows`,
+      );
+    await expect(read({ maxRowCells: 1 })).rejects.toThrow(
+      'a row holds more than 1 cells; read it with WorkbookReader, or raise limits.maxRowCells',
+    );
+  });
+
   it('is not asked of a reader that holds one row at a time', async () => {
     const reader = await WorkbookReader.open(await file(), {
       limits: { maxCells: 1 },

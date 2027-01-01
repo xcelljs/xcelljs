@@ -4,7 +4,7 @@ import type { WriteOptions } from '../validate/rules';
 import type { SheetEntry, SheetState } from './workbook';
 import type { SheetContext } from './worksheet';
 
-import { MAX_ROWS, columnName } from '../model/address';
+import { MAX_COLUMNS, MAX_ROWS, columnName } from '../model/address';
 import {
   type AxisEdit,
   type BlockMove,
@@ -240,6 +240,13 @@ export interface SheetHandle {
  */
 export const DEFAULT_MAX_CELLS = 16 * MAX_ROWS;
 
+/** How much of a workbook's sheets is held, at most (see `ReadLimits`). */
+export interface SheetLimits {
+  readonly maxCells: number;
+  readonly maxRows: number;
+  readonly maxRowCells: number;
+}
+
 /**
  * The spreadsheet layer over an OPC package: finds the workbook, styles,
  * shared strings and worksheets, decodes them, and writes back only what
@@ -346,15 +353,27 @@ export class SpreadsheetDocument {
 
   static async open(
     pkg: OpcPackage,
-    maxCells = DEFAULT_MAX_CELLS,
+    limits: Partial<SheetLimits> = {},
   ): Promise<SpreadsheetDocument> {
+    const maxCells = limits.maxCells ?? DEFAULT_MAX_CELLS;
+    const { maxRows = MAX_ROWS, maxRowCells = MAX_COLUMNS } = limits;
     const parts = await openWorkbookParts(pkg);
     let cells = 0;
     const context = {
       ...parts.context,
-      keeping: (more: number) => {
+      keeping: (more: number, inRow: number, rows: number) => {
         cells += more;
         // Said this way round so that a limit that is no number stops it.
+        if (!(rows <= maxRows))
+          throw new SpreadsheetError(
+            `a sheet holds more than ${maxRows} rows; ` +
+              'read it with WorkbookReader, or raise limits.maxRows',
+          );
+        if (!(inRow <= maxRowCells))
+          throw new SpreadsheetError(
+            `a row holds more than ${maxRowCells} cells; ` +
+              'read it with WorkbookReader, or raise limits.maxRowCells',
+          );
         if (!(cells <= maxCells))
           throw new SpreadsheetError(
             `the workbook holds more than ${maxCells} cells; ` +

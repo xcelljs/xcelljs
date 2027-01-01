@@ -32,6 +32,11 @@ import {
   type TextProperty,
   initialProperties,
 } from './properties';
+import {
+  type XlsxReadOptionsLike,
+  bytesOfBase64,
+  readXlsxOptions,
+} from './read-options';
 import { applyProperties } from './sheet-properties';
 import { toCoreValue } from './value';
 import {
@@ -46,19 +51,27 @@ import { type ImageHolder, Worksheet } from './worksheet';
 
 /** What ExcelJS's `workbook.xlsx` offers that compat implements. */
 export interface Xlsx {
-  load(data: Uint8Array | ArrayBuffer): Promise<Workbook>;
+  /**
+   * Reads a file over this workbook. The text of one in base64 is taken
+   * with `{ base64: true }`. A file past `maxRows` or `maxCols` is refused
+   * while it is read, and the workbook stays as it was.
+   */
+  load(
+    data: Uint8Array | ArrayBuffer | string,
+    options?: XlsxReadOptionsLike,
+  ): Promise<Workbook>;
   /**
    * The same from a stream: a Node `Readable`, a web `ReadableStream`, or
    * anything else that hands the file over in chunks. It is read to its
    * end first, because a file's list of parts is there; a stream that
    * fails leaves the workbook as it was.
    */
-  read(input: ReaderInput): Promise<Workbook>;
+  read(input: ReaderInput, options?: XlsxReadOptionsLike): Promise<Workbook>;
   /**
    * The same from a file, by its path. It needs a file system, so in a
    * browser it is refused; {@link load} works there.
    */
-  readFile(filename: string): Promise<Workbook>;
+  readFile(filename: string, options?: XlsxReadOptionsLike): Promise<Workbook>;
   /**
    * The bytes of the workbook. ExcelJS gives a Node `Buffer` here; compat
    * gives the `Uint8Array` the core wrote, because it has no dependency on
@@ -495,14 +508,35 @@ export class Workbook {
   }
 
   readonly xlsx: Xlsx = {
-    load: (data: Uint8Array | ArrayBuffer): Promise<Workbook> =>
-      this.xlsx.read(data),
-    read: async (input: ReaderInput): Promise<Workbook> => {
+    load: async (
+      data: Uint8Array | ArrayBuffer | string,
+      options?: XlsxReadOptionsLike,
+    ): Promise<Workbook> => {
+      if (typeof data !== 'string') return this.xlsx.read(data, options);
+      if (!options?.base64)
+        throw new XcellError(
+          'a file is read from its bytes, and this is text; for base64 text say so with `{ base64: true }`, and for a path use `xlsx.readFile`',
+        );
+      const { base64: _read, ...rest } = options;
+      return this.xlsx.read(await bytesOfBase64(data), rest);
+    },
+    read: async (
+      input: ReaderInput,
+      options?: XlsxReadOptionsLike,
+    ): Promise<Workbook> => {
       this.notTheFile('reading a file');
+      const reading = readXlsxOptions(options);
       // Read it all before anything here changes: a file whose pictures
       // cannot be read leaves the workbook as it was, rather than half
       // one book and half the other.
-      const document = await CoreWorkbook.read(await bytesOf(input));
+      const bytes = await (reading.base64
+        ? bytesOfBase64(input)
+        : bytesOf(input));
+      const document = await CoreWorkbook.read(bytes, reading.core).catch(
+        (error: unknown) => {
+          throw reading.failure(error);
+        },
+      );
       // Before anything here changes, as the pictures are: a file read
       // this far is the one the workbook ends up holding.
       const themes = await readThemes(document);
@@ -538,13 +572,17 @@ export class Workbook {
       const out = new Outlet(stream);
       await out.all(this.xlsx.writeBuffer(options));
     },
-    readFile: async (filename: string): Promise<Workbook> =>
+    readFile: async (
+      filename: string,
+      options?: XlsxReadOptionsLike,
+    ): Promise<Workbook> =>
       this.xlsx.read(
         await readPath(
           filename,
           '`xlsx.readFile`',
           'give the bytes to `xlsx.load`',
         ),
+        options,
       ),
     writeFile: (filename: string, options?: WriteOptions): Promise<void> =>
       writePath(

@@ -115,6 +115,8 @@ The examples of the ExcelJS README run as tests in this repository.
   table is wide.
 - `ws.addImage(id, 'B2')`. For a picture at one cell give `{ tl, ext }`; a range
   covers two cells or more.
+- Reading options other than `maxRows`, `maxCols`, `base64` and `ignoreNodes`, and the
+  `limits` of xcelljs itself.
 - A streaming writer takes no `outlineLevel` on its rows, no row style in `addRow`, and of `zip` only
   `forceZip64`. As in ExcelJS, it has no `addTable`, `addImage` or `spliceRows`.
 - A streaming reader takes no `'emit'` for `hyperlinks` or `entries`.
@@ -138,6 +140,8 @@ a formula with a parenthesis, a bracket or a quote left open.
   instead: the bytes or a stream.
 - **`writeFile` keeps the file that is there** when the workbook cannot be written.
   ExcelJS has emptied it by then.
+- **`ignoreNodes` leaves nothing out.** It is taken, and what it names is read and kept:
+  a file read here is written back whole. ExcelJS leaves it out of the file it writes.
 - **`addImage` reads the `filename` at once**, and throws if it is not there. ExcelJS
   reads it when the workbook is written.
 

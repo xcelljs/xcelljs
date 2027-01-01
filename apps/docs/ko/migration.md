@@ -112,6 +112,8 @@ ExcelJS README의 예제가 compat에서도 동작하는지 테스트로 확인�
 - 데이터 행이 없는 표(Excel에서 열리지 않습니다)와 표의 열보다 값이 많은 행.
 - `ws.addImage(id, 'B2')`처럼 셀 하나만 지정한 이미지. 이미지를 셀 하나에 배치하려면 `{ tl, ext }`를
   사용하세요. 범위로 지정할 때는 두 셀 이상이어야 합니다.
+- 파일을 읽을 때 `maxRows`, `maxCols`, `base64`, `ignoreNodes`와 xcelljs 자체 옵션인 `limits`를 제외한 다른
+  옵션.
 - 스트리밍 쓰기에서 행의 `outlineLevel`과 `addRow`의 행 스타일. `zip` 옵션은 `forceZip64`만 지원합니다. ExcelJS와
   마찬가지로 `addTable`, `addImage`, `spliceRows`는 없습니다.
 - 스트리밍 읽기에서 `hyperlinks`와 `entries` 옵션의 `'emit'` 값.
@@ -132,6 +134,8 @@ ExcelJS README의 예제가 compat에서도 동작하는지 테스트로 확인�
   쓸 수 있는 방법(바이트 배열이나 스트림)을 오류 메시지로 알려 줍니다.
 - **저장에 실패해도 `writeFile`은 기존 파일을 지우지 않습니다.** 워크북을 저장할 수 없을 때 ExcelJS에서는 기존
   파일이 이미 비워진 상태가 됩니다.
+- **`ignoreNodes`를 지정해도 내용을 버리지 않습니다.** 옵션은 받지만, 지정한 요소도 그대로 읽어 저장할 때
+  보존합니다. ExcelJS는 이 요소를 저장하는 파일에서 빼 버립니다.
 - **`addImage`는 `filename`의 파일을 바로 읽습니다.** 파일이 없으면 그 자리에서 오류가 발생합니다. ExcelJS는
   워크북을 저장할 때 읽습니다.
 

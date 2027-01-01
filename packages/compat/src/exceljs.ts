@@ -38,6 +38,7 @@ import type {
   CompatNoteProtection,
 } from './note';
 import type { HeaderFooterLike, PageSetupLike } from './page-setup';
+import type { XlsxReadOptionsLike } from './read-options';
 import type { CompatRowModel } from './row-model';
 import type { SheetPropertiesLike } from './sheet-properties';
 import type { CompatSheetProtection } from './sheet-protection';
@@ -196,7 +197,7 @@ export type Anchor = AnchorLike;
 /* Reading and writing. */
 export type CsvReadOptions = CsvReadOptionsLike;
 export type CsvWriteOptions = CsvWriteOptionsLike;
-export type XlsxReadOptions = { ignoreNodes: string[] };
+export type XlsxReadOptions = XlsxReadOptionsLike;
 /**
  * ExcelJS's own adds a `zip` of JSZip's options on top; compat does not
  * use JSZip, so naming one here would promise what nothing reads. Code

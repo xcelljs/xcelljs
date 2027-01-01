@@ -256,10 +256,11 @@ function goingOn(
 /** What decoding needs: styles are optional because a new, empty sheet has no cells. */
 export type DecodeContext = Omit<SheetContext, 'styles'> & {
   /**
-   * Told how many more cells a sheet read whole keeps with each row; it may
+   * Told with each row a sheet read whole keeps: how many more cells that
+   * makes, how many the row holds, and how many rows there are. It may
    * throw to stop there.
    */
-  readonly keeping?: (cells: number) => void;
+  readonly keeping?: (more: number, inRow: number, rows: number) => void;
   readonly styles?: StylesPart;
 };
 
@@ -806,7 +807,12 @@ export class WorksheetPart {
       // A row holds memory of its own, so an empty one counts as a cell.
       const had = before ? Math.max(1, before.cells.size) : 0;
       const kept = before ? goingOn(index, before, row, outer) : row;
-      context.keeping?.(Math.max(1, kept.cells.size) - had);
+      const inRow = kept.cells.size;
+      context.keeping?.(
+        Math.max(1, inRow) - had,
+        inRow,
+        before ? rows.size : rows.size + 1,
+      );
       rows.set(index, kept);
     });
     decoder.write(text);

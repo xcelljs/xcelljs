@@ -47,6 +47,8 @@ Excel에서 복구가 필요한 파일이 만들어지는 것은 중요한 버�
 | 한도                  | 기본값     | 제한 대상                                    |
 | --------------------- | ---------- | -------------------------------------------- |
 | `maxCells`            | 16,777,216 | `Workbook.read`로 읽는 셀 수(모든 시트 합계) |
+| `maxRows`             | 1,048,576  | `Workbook.read`로 읽는 시트 하나의 행 수     |
+| `maxRowCells`         | 16,384     | 행 하나의 셀 수                              |
 | `maxTotalSize`        | 8 GiB      | 모든 파트의 압축 해제 후 크기 합계           |
 | `maxEntrySize`        | 2 GiB      | 파트 하나의 압축 해제 후 크기                |
 | `maxStreamSize`       | 1 GiB      | 입력으로 받은 `ReadableStream`의 크기        |
@@ -64,8 +66,10 @@ const wb = await Workbook.read(upload, {
 ```
 
 `maxCells`에는 병합 범위와 공유 문자열이 포함되지 않습니다. 이런 데이터는 `maxEntrySize`로 제한하세요.
-`WorkbookReader`에도 같은 옵션을 사용할 수 있지만, 한 행씩만 메모리에 두므로 셀 수는 제한하지 않습니다.
-`validate`, `inspect`, `xcell` 명령, `@xcelljs/compat`에는 한도를 바꾸는 옵션이 없으며 항상 기본값이 적용됩니다.
+`WorkbookReader`에도 같은 옵션을 사용할 수 있지만, 한 행씩만 메모리에 두므로 셀과 행의 수는 제한하지 않습니다.
+`@xcelljs/compat`에서는 `xlsx.load`, `read`, `readFile`의 옵션으로 지정하며, ExcelJS의 `maxRows`와 `maxCols`도 함께
+쓸 수 있습니다. compat의 스트리밍 읽기와 `validate`, `inspect`, `xcell` 명령에는 한도를 바꾸는 옵션이 없으며 항상
+기본값이 적용됩니다.
 
 ### 업로드된 파일을 변환하는 서버 {#a-server-that-converts-uploads}
 
