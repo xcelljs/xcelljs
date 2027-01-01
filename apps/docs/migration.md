@@ -93,24 +93,24 @@ The examples of the ExcelJS README run as tests in this repository.
 
 **Members.** Each throws, on reading as on assigning:
 
-| On                | Members                                                                                                                                 | Instead                                                                                    |
-| ----------------- | --------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
-| Workbook          | assigning `model` or `media`, `clearThemes`                                                                                             | Change the parts you mean; add pictures with `addImage`                                    |
-| Worksheet         | assigning `model` or `state`                                                                                                            | Change the parts you mean. Hiding a sheet is not possible yet; one that is hidden stays so |
-| Row               | `destroy`, `getCellEx`                                                                                                                  | `ws.spliceRows`, `getCell`                                                                 |
-| Cell              | `destroy`, `unmerge`                                                                                                                    | Set `value` to `null`; `ws.unMergeCells` for the whole block                               |
-| `ws.pageSetup`    | `rowBreaks`, `colBreaks`                                                                                                                | `row.addPageBreak()`                                                                       |
-| `wb.definedNames` | `getMatrix`, `normaliseMatrix`                                                                                                          | `getRanges`, `forEach`                                                                     |
-| Table             | `cacheState`, `store`, `load`, `validate`; assigning `ref`, `tableRef`, `displayName` or `model`                                        | `commit()`, and the members for rows, columns and names. A table cannot be moved           |
-| Table column      | assigning `style` or `totalsRowResult`                                                                                                  | Give `style` in the columns of `addTable`. Excel works the result out on opening           |
-| Streaming writer  | `addStyles`, `addThemes`, `addOfficeRels`, `addContentTypes`, `addApp`, `addCore`, `addSharedStrings`, `addWorkbookRels`, `addWorkbook` | Nothing: they are steps of ExcelJS's own `commit()`                                        |
-| Its worksheet     | `destroy`, `model`, `stream`                                                                                                            | `commit()`                                                                                 |
-| Streaming reader  | `styles`; its worksheet's `destroy`                                                                                                     | The styles of the cells (`styles: 'cache'`)                                                |
+| On                | Members                                                                                                                                 | Instead                                                                          |
+| ----------------- | --------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
+| Workbook          | assigning `model` or `media`, `clearThemes`                                                                                             | Change the parts you mean; add pictures with `addImage`                          |
+| Worksheet         | assigning `model`                                                                                                                       | Change the parts you mean                                                        |
+| Row               | `destroy`, `getCellEx`                                                                                                                  | `ws.spliceRows`, `getCell`                                                       |
+| Cell              | `destroy`, `unmerge`                                                                                                                    | Set `value` to `null`; `ws.unMergeCells` for the whole block                     |
+| `ws.pageSetup`    | `rowBreaks`, `colBreaks`                                                                                                                | `row.addPageBreak()`                                                             |
+| `wb.definedNames` | `getMatrix`, `normaliseMatrix`                                                                                                          | `getRanges`, `forEach`                                                           |
+| Table             | `cacheState`, `store`, `load`, `validate`; assigning `ref`, `tableRef`, `displayName` or `model`                                        | `commit()`, and the members for rows, columns and names. A table cannot be moved |
+| Table column      | assigning `style` or `totalsRowResult`                                                                                                  | Give `style` in the columns of `addTable`. Excel works the result out on opening |
+| Streaming writer  | `addStyles`, `addThemes`, `addOfficeRels`, `addContentTypes`, `addApp`, `addCore`, `addSharedStrings`, `addWorkbookRels`, `addWorkbook` | Nothing: they are steps of ExcelJS's own `commit()`                              |
+| Its worksheet     | `destroy`, `model`, `stream`                                                                                                            | `commit()`                                                                       |
+| Streaming reader  | `styles`; its worksheet's `destroy`                                                                                                     | The styles of the cells (`styles: 'cache'`)                                      |
 
 **Options and values:**
 
-- `addWorksheet` takes `properties`, `views`, `pageSetup` and `headerFooter`; `state`
-  and others are refused.
+- `addWorksheet` takes `properties`, `views`, `pageSetup`, `headerFooter` and `state`;
+  others are refused.
 - `insertRow` with the row style `'i'` or `'o'`. Insert, then set the style.
 - A table with no rows of data, which Excel does not open, and a row longer than the
   table is wide.
@@ -151,6 +151,10 @@ a formula with a parenthesis, a bracket or a quote left open.
   after a splice, take that out.
 - **Renaming a sheet renames it in formulas**, and removing one leaves `#REF!`, as
   in Excel. ExcelJS leaves them pointing at a sheet that is not there.
+- **Hiding a sheet leaves it hidden.** Excel shows one again where its tab is the one
+  picked, and edits it together with the sheet you see where its tab was picked too, so
+  another tab is picked for it. A workbook with every sheet hidden is refused when it is
+  written. ExcelJS does neither.
 - `ws.columns` of an untouched sheet is `[]`, not `null`.
 
 ### Cells and styles

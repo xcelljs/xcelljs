@@ -80,10 +80,9 @@ describe('apps/docs/migration.md', () => {
     ['workbook.model', () => (sheet().wb.model = {} as never)],
     ['workbook.media', () => (sheet().wb.media = [] as never)],
     ['worksheet.model', () => (sheet().ws.model = {} as never)],
-    ['worksheet.state', () => (sheet().ws.state = 'hidden')],
     [
-      'the state option',
-      () => sheet().wb.addWorksheet('T', { state: 'hidden' } as never),
+      'another option of addWorksheet',
+      () => sheet().wb.addWorksheet('T', { orientation: 'x' } as never),
     ],
     ["the row style 'i'", () => sheet().ws.insertRow(2, [], 'i' as never)],
     ['a table with no rows', () => sheet().ws.addTable(table([]))],

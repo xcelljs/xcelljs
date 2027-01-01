@@ -723,7 +723,7 @@ export class Workbook {
    */
   addWorksheet(name?: string, options?: SheetOptions): Worksheet {
     this.notTheFile('adding a sheet');
-    const { pageSetup, headerFooter, views, properties, ...rest } =
+    const { pageSetup, headerFooter, views, properties, state, ...rest } =
       options ?? {};
     const others = Object.keys(rest);
     if (others.length > 0)
@@ -741,6 +741,7 @@ export class Workbook {
       if (views !== undefined) sheet.views = views;
       if (properties !== undefined)
         applyProperties(sheet.properties, properties);
+      if (state !== undefined) sheet.state = state;
     } catch (error) {
       sheet.pageSetup = undefined;
       sheet.headerFooter = undefined;
@@ -842,6 +843,7 @@ export interface SheetOptions {
   headerFooter?: HeaderFooterLike;
   views?: ViewLike[];
   properties?: SheetPropertiesLike;
+  state?: 'visible' | 'hidden' | 'veryHidden';
 }
 
 /**

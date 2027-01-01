@@ -44,13 +44,17 @@ function relationshipIdOf(
   return undefined;
 }
 
+/** Whether a sheet has a tab: a `veryHidden` one only VBA shows again. */
+export type SheetState = 'visible' | 'hidden' | 'veryHidden';
+
 export interface SheetEntry {
   /** What the workbook calls it; renaming a sheet writes it anew. */
   name: string;
   readonly sheetId: number;
   /** Relationship id (`r:id`) of the sheet part. */
   readonly relationshipId: string;
-  readonly state: 'visible' | 'hidden' | 'veryHidden';
+  /** Whether it has a tab; hiding a sheet says so where it stands. */
+  state: SheetState;
 }
 
 /**
@@ -181,6 +185,20 @@ function readView(attributes: readonly XmlAttribute[]): WorkbookView {
     showSheetTabs: flag('showSheetTabs'),
     autoFilterDateGrouping: flag('autoFilterDateGrouping'),
   };
+}
+
+/** Refuses a word for a sheet's tab that Excel has no meaning for. */
+export function checkSheetState(state: SheetState): void {
+  if (state !== 'visible' && state !== 'hidden' && state !== 'veryHidden')
+    throw new WriteError(
+      `a sheet is 'visible', 'hidden' or 'veryHidden', not ${JSON.stringify(state)}`,
+    );
+}
+
+/** What a `<sheet>` says of its tab; one saying nothing has one. */
+function stateOf(attributes: readonly XmlAttribute[]): SheetState {
+  const state = getAttribute(attributes, 'state');
+  return state === 'hidden' || state === 'veryHidden' ? state : 'visible';
 }
 
 /** What a window says, as attributes; `undefined` takes one off. */
@@ -369,12 +387,11 @@ export class WorkbookPart {
       const relationshipId = relationshipIdOf(node.attributes, ns);
       if (name === undefined || relationshipId === undefined)
         throw new SpreadsheetError('<sheet> needs name and r:id');
-      const state = get('state');
       const entry: SheetEntry = {
         name,
         sheetId: Number(get('sheetId') ?? 0),
         relationshipId,
-        state: state === 'hidden' || state === 'veryHidden' ? state : 'visible',
+        state: stateOf(node.attributes),
       };
       part.sheets.push(entry);
       part.sheetSources.set(entry, node);
@@ -442,9 +459,58 @@ export class WorkbookPart {
     this.wantedViews = views.map((view) => ({ ...view }));
   }
 
-  /** Whether the windows wanted differ from the ones the file says. */
+  /** Whether sheet `entry` is shown or hidden other than the file has it. */
+  isRestated(entry: SheetEntry): boolean {
+    const node = this.sheetSources.get(entry);
+    return entry.state !== (node ? stateOf(node.attributes) : 'visible');
+  }
+
+  private get visibilityChanged(): boolean {
+    return this.sheets.some((entry) => this.isRestated(entry));
+  }
+
+  /**
+   * Refuses a workbook whose every sheet has been hidden: Excel shows one
+   * again as it opens it (16.118.1 measured, 2027-01-02). Asked as the
+   * workbook is written and not as a sheet is hidden, since a hidden sheet
+   * may well be added before the one that is shown. A file that came so is
+   * let through: the file says it, not us.
+   */
+  checkShown(): void {
+    if (
+      this.visibilityChanged &&
+      this.sheets.every((entry) => entry.state !== 'visible')
+    )
+      throw new WriteError(
+        'a workbook needs a sheet that is not hidden, and every sheet of this one is',
+      );
+  }
+
+  /**
+   * The windows to write. Excel shows a hidden sheet again where a window
+   * has its tab picked — saying nothing picks the first one — so once a
+   * sheet has been hidden here, such a window picks the nearest tab shown
+   * (16.118.1 measured, 2027-01-02). It is worked out as the workbook is
+   * written, so hiding a sheet and showing it again changes nothing.
+   */
+  private get writtenViews(): readonly WorkbookViewLike[] | undefined {
+    if (!this.visibilityChanged) return this.wantedViews;
+    const views = this.views;
+    let moved = false;
+    const settled = (views.length === 0 ? [EMPTY_VIEW] : views).map((view) => {
+      const picked = view.activeTab ?? 0;
+      // A tab that is not there is for `viewEdits` to refuse.
+      const state = this.sheets[picked]?.state;
+      if (state === undefined || state === 'visible') return view;
+      moved = true;
+      return { ...view, activeTab: this.shownTab(picked) };
+    });
+    return moved ? settled : this.wantedViews;
+  }
+
+  /** Whether the windows to write differ from the ones the file says. */
   private get viewsChanged(): boolean {
-    const wanted = this.wantedViews;
+    const wanted = this.writtenViews;
     if (wanted === undefined) return false;
     const held = this.viewNodes().map((node) => readView(node.attributes));
     if (held.length !== wanted.length) return true;
@@ -459,6 +525,7 @@ export class WorkbookPart {
     return (
       this.addedSheets.length > 0 ||
       this.renamedSheets.size > 0 ||
+      this.visibilityChanged ||
       this.sheetsRemoved ||
       this.datesChanged ||
       this.calcChanged ||
@@ -1050,20 +1117,31 @@ export class WorkbookPart {
       const records = this.addedSheets
         .map(
           (s) =>
-            `<${q('sheet')} name="${escapeAttribute(s.name)}" sheetId="${s.sheetId}" ${rid}="${escapeAttribute(s.relationshipId)}"/>`,
+            `<${q('sheet')} name="${escapeAttribute(s.name)}" sheetId="${s.sheetId}"${s.state === 'visible' ? '' : ` state="${s.state}"`} ${rid}="${escapeAttribute(s.relationshipId)}"/>`,
         )
         .join('');
       pushAll(edits, appendChildren(this.source, sheets, records));
     }
     for (const node of this.removedSheets)
       edits.push({ start: node.open.start, end: node.close.end, text: '' });
-    for (const [entry, name] of this.renamedSheets) {
-      const node = this.sheetSources.get(entry)!;
+    // One edit a tag, whether the sheet is renamed, hidden or both.
+    for (const entry of this.sheets) {
+      const node = this.sheetSources.get(entry);
+      if (!node) continue;
+      const said: [string, string | undefined][] = [];
+      const name = this.renamedSheets.get(entry);
+      if (name !== undefined) said.push(['name', name]);
+      if (this.isRestated(entry))
+        said.push([
+          'state',
+          entry.state === 'visible' ? undefined : entry.state,
+        ]);
+      if (said.length === 0) continue;
       const tag = this.source.slice(node.open.start, node.open.end);
       edits.push({
         start: node.open.start,
         end: node.open.end,
-        text: editTag(tag, [['name', name]]),
+        text: editTag(tag, said),
       });
     }
     if (
@@ -1137,7 +1215,7 @@ export class WorkbookPart {
   /** Edits for the windows the workbook was told to open in. */
   private viewEdits(): Edit[] {
     const q = (local: string) => this.ns.qualify(local);
-    const wanted = this.wantedViews!;
+    const wanted = this.writtenViews!;
     const bookViews = this.children.get('bookViews');
     const held = this.viewNodes();
     if (wanted.length === 0) {

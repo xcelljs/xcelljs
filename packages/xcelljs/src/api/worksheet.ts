@@ -5,6 +5,7 @@ import type { Hyperlink } from '../codec/hyperlinks';
 import type { Freeze, SheetView } from '../codec/sheet-views';
 import type { SheetHandle } from '../codec/spreadsheet';
 import type { TableModel } from '../codec/tables';
+import type { SheetState } from '../codec/workbook';
 import type { SharedAnchor, WorksheetPart } from '../codec/worksheet';
 import type { CsvWriteOptions } from '../csv';
 import type { Color } from '../model/style';
@@ -159,8 +160,22 @@ export class Worksheet {
     return this.handle.entry.sheetId;
   }
 
-  get state(): 'visible' | 'hidden' | 'veryHidden' {
+  /**
+   * Whether the sheet has a tab: `'visible'`, `'hidden'`, or `'veryHidden'`,
+   * which Excel leaves out of its Unhide list. Everything else about a
+   * hidden sheet is as it was, and formulas go on reading it.
+   *
+   * A workbook needs a sheet that is shown, which is checked as it is
+   * written, so sheets may be hidden in any order. Where a window has a
+   * sheet hidden here picked, the file is written picking the nearest one
+   * that is shown, as Excel would show the hidden one again.
+   */
+  get state(): SheetState {
     return this.handle.entry.state;
+  }
+
+  set state(state: SheetState) {
+    this.workbook.document.setSheetState(this.handle, state);
   }
 
   /** A cell by address (`'B3'`) or by 1-based row and column. */

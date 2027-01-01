@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
-import { NS_MAIN, NS_RELATIONSHIPS } from '../codec/namespace';
+import { NS_MAIN, NS_MAIN_STRICT, NS_RELATIONSHIPS } from '../codec/namespace';
 import { DEFAULT_MAX_CELLS, SpreadsheetDocument } from '../codec/spreadsheet';
 import { OpcPackage } from '../opc';
 import { cpuMillis } from '../testing/cpu';
@@ -3449,5 +3449,101 @@ describe('how many cells a workbook may hold', () => {
 
   it('is sixteen full columns unless said otherwise', () => {
     expect(DEFAULT_MAX_CELLS).toBe(16_777_216);
+  });
+});
+
+describe('showing and hiding sheets', () => {
+  it('hides one, and shows it again', async () => {
+    const wb = new Workbook();
+    wb.addSheet('Data');
+    wb.addSheet('Lists').state = 'veryHidden';
+    const back = await Workbook.read(await wb.write());
+    expect(back.sheets.map((sheet) => sheet.state)).toEqual([
+      'visible',
+      'veryHidden',
+    ]);
+    back.sheet('Lists')!.state = 'visible';
+    const again = await Workbook.read(await back.write());
+    expect(again.sheet('Lists')!.state).toBe('visible');
+  });
+
+  it('may hide the first sheet before another is added', async () => {
+    const wb = new Workbook();
+    wb.addSheet('Lists').state = 'hidden';
+    await expect(wb.write()).rejects.toThrow(/a sheet that is not hidden/);
+    wb.addSheet('Data');
+    const back = await Workbook.read(await wb.write());
+    expect(back.views[0]!.activeTab).toBe(1);
+  });
+
+  it('leaves the file as it came where nothing changed in the end', async () => {
+    const wb = await Workbook.read(fixture('xlsxwriter-features.xlsx'));
+    const before = await wb.write();
+    const sheet = wb.sheets[0]!;
+    const { state } = sheet;
+    sheet.state = 'veryHidden';
+    sheet.state = state;
+    expect(await wb.write()).toEqual(before);
+  });
+
+  it('takes a hidden sheet out of the picked tabs, and only that', async () => {
+    const wb = new Workbook();
+    const lists = wb.addSheet('Lists');
+    const data = wb.addSheet('Data');
+    lists.views = [{ selected: true, zoom: 150 }];
+    data.views = [{ selected: true }];
+    wb.addSheet('Plain').state = 'hidden';
+    lists.state = 'hidden';
+    const back = await Workbook.read(await wb.write());
+    expect(back.sheet('Lists')!.views[0]).toMatchObject({
+      selected: false,
+      zoom: 150,
+    });
+    expect(back.sheet('Data')!.views[0]!.selected).toBe(true);
+  });
+
+  it('leaves a sheet the file came with hidden as it is', async () => {
+    const wb = new Workbook();
+    wb.addSheet('Lists').state = 'hidden';
+    const data = wb.addSheet('Data');
+    const pkg = await OpcPackage.open(await wb.write());
+    const part = '/xl/worksheets/sheet1.xml';
+    const text = (await pkg.readText(part)).replace(
+      '<sheetView ',
+      '<sheetView tabSelected="1" ',
+    );
+    pkg.setPart(part, utf8Encode(text));
+    expect(data.state).toBe('visible');
+    const back = await Workbook.read(await pkg.write());
+    back.sheet('Data')!.cell('A1').value = 1;
+    const out = await OpcPackage.open(await back.write());
+    expect(await out.readText(part)).toBe(text);
+  });
+
+  it('refuses a word Excel has no meaning for', () => {
+    const wb = new Workbook();
+    const sheet = wb.addSheet('S');
+    expect(() => (sheet.state = 'gone' as never)).toThrow(
+      /'visible', 'hidden' or 'veryHidden', not "gone"/,
+    );
+    expect(sheet.state).toBe('visible');
+  });
+
+  it('refuses a workbook written in Strict OOXML', async () => {
+    const wb = new Workbook();
+    wb.addSheet('S');
+    const pkg = await OpcPackage.open(await wb.write());
+    pkg.setPart(
+      '/xl/workbook.xml',
+      utf8Encode(
+        (await pkg.readText('/xl/workbook.xml')).replace(
+          NS_MAIN,
+          NS_MAIN_STRICT,
+        ),
+      ),
+    );
+    const sheet = (await Workbook.read(await pkg.write())).sheets[0]!;
+    sheet.state = 'visible';
+    expect(() => (sheet.state = 'hidden')).toThrow(/Strict OOXML/);
   });
 });

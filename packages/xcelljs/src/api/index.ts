@@ -27,6 +27,7 @@ export type { DocumentProperties, PropertiesPatch } from '../codec/properties';
 export type { Freeze } from '../codec/sheet-views';
 export type {
   DefinedName,
+  SheetState,
   WindowVisibility,
   WorkbookView,
   WorkbookViewLike,
@@ -116,6 +117,7 @@ export { SheetWriter, WorkbookWriter } from './stream-writer';
 export type {
   CellSpec,
   RowOptions,
+  SheetWriterOptions,
   WorkbookWriterOptions,
 } from './stream-writer';
 export { Workbook } from './workbook';

@@ -627,11 +627,13 @@ export class Worksheet {
     return this.core.state;
   }
 
-  /** Hiding a sheet is not here yet (apps/docs/migration.md). */
-  set state(_state: 'visible' | 'hidden' | 'veryHidden') {
-    throw new XcellError(
-      '@xcelljs/compat cannot change a sheet’s visibility yet; see https://xcelljs.github.io/xcelljs/migration',
-    );
+  /**
+   * Shows the sheet or hides it. ExcelJS writes a workbook whose every
+   * sheet is hidden and leaves a hidden sheet's tab picked; the core
+   * refuses the one and sees to the other as the workbook is written.
+   */
+  set state(state: 'visible' | 'hidden' | 'veryHidden') {
+    this.core.state = state;
   }
 
   // ===== cells =============================================================

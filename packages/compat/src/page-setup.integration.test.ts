@@ -528,8 +528,8 @@ describe('a sheet made with printing options', () => {
   it('still refuses the options it does not carry', () => {
     const wb = new Workbook();
     expect(() =>
-      wb.addWorksheet('S', { state: 'hidden', orientation: 'x' } as never),
-    ).toThrow(/`state`, `orientation`/);
+      wb.addWorksheet('S', { paperSize: 9, orientation: 'x' } as never),
+    ).toThrow(/`paperSize`, `orientation`/);
   });
 });
 

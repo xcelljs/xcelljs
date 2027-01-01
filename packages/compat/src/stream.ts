@@ -594,6 +594,12 @@ export class WorksheetWriter {
     return this.buffer.state;
   }
 
+  /** Shows the sheet or hides it, before its first row is committed. */
+  set state(state: 'visible' | 'hidden' | 'veryHidden') {
+    this.ahead('state');
+    this.buffer.state = state;
+  }
+
   /** Whether the sheet is written out and closed. */
   get committed(): boolean {
     return this.closed;
@@ -1000,7 +1006,9 @@ export class WorksheetWriter {
   /** @internal The core writer, with what the sheet says ahead of its rows. */
   private open(): SheetWriter {
     if (this.writer !== undefined) return this.writer;
-    const writer = this.owner.core.addSheet(this.name);
+    const writer = this.owner.core.addSheet(this.name, {
+      state: this.buffer.state,
+    });
     writer.views = this.buffer.core.views;
     for (const { min, max } of this.buffer.core.columnRanges())
       for (let at = min; at <= max; at++) {

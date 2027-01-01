@@ -286,6 +286,26 @@ describe('a streamed workbook', () => {
     expect(back.getWorksheet('S')!.getCell('B1').value).toBe('shared');
   });
 
+  it('hides a sheet, until its first row has gone', async () => {
+    const wb = new stream.xlsx.WorkbookWriter({});
+    const lists = wb.addWorksheet('Lists', { state: 'veryHidden' });
+    lists.addRow([1]).commit();
+    expect(() => (lists.state = 'visible')).toThrow(/before its rows/);
+    lists.commit();
+    const ws = wb.addWorksheet('S');
+    ws.state = 'hidden';
+    expect(ws.state).toBe('hidden');
+    wb.addWorksheet('Data');
+    await wb.commit();
+    const back = new Workbook();
+    await back.xlsx.load(wb.stream!.read()!);
+    expect(back.worksheets.map((sheet) => sheet.state)).toEqual([
+      'veryHidden',
+      'hidden',
+      'visible',
+    ]);
+  });
+
   it('says what cannot be said once a row has gone', async () => {
     const wb = new stream.xlsx.WorkbookWriter({ stream: sink() });
     const ws = wb.addWorksheet('S');

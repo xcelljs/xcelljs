@@ -91,23 +91,23 @@ ExcelJS README의 예제가 compat에서도 동작하는지 테스트로 확인�
 
 **멤버.** 값을 읽거나 대입하면 오류가 발생합니다.
 
-| 대상                 | 멤버                                                                                                                                    | 대안                                                                                     |
-| -------------------- | --------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
-| 워크북               | `model`·`media` 대입, `clearThemes`                                                                                                     | 필요한 속성만 수정하고 이미지는 `addImage`로 추가                                        |
-| 워크시트             | `model`·`state` 대입                                                                                                                    | 필요한 속성만 수정. 시트 숨기기는 아직 지원하지 않으며, 원래 숨겨진 시트는 그대로 유지됨 |
-| 행                   | `destroy`, `getCellEx`                                                                                                                  | `ws.spliceRows`, `getCell`                                                               |
-| 셀                   | `destroy`, `unmerge`                                                                                                                    | `value`에 `null` 대입. 병합 해제는 `ws.unMergeCells`                                     |
-| `ws.pageSetup`       | `rowBreaks`, `colBreaks`                                                                                                                | `row.addPageBreak()`                                                                     |
-| `wb.definedNames`    | `getMatrix`, `normaliseMatrix`                                                                                                          | `getRanges`, `forEach`                                                                   |
-| 표                   | `cacheState`, `store`, `load`, `validate`. `ref`, `tableRef`, `displayName`, `model` 대입                                               | `commit()`과 행·열·이름 관련 멤버. 표의 위치는 바꿀 수 없음                              |
-| 표의 열              | `style`·`totalsRowResult` 대입                                                                                                          | `addTable`에서 열의 `style` 지정. 요약 결과는 Excel이 파일을 열 때 계산                  |
-| 스트리밍 쓰기        | `addStyles`, `addThemes`, `addOfficeRels`, `addContentTypes`, `addApp`, `addCore`, `addSharedStrings`, `addWorkbookRels`, `addWorkbook` | 호출할 필요 없음. ExcelJS가 `commit()` 과정에서 내부적으로 쓰는 멤버                     |
-| 스트리밍 쓰기의 시트 | `destroy`, `model`, `stream`                                                                                                            | `commit()`                                                                               |
-| 스트리밍 읽기        | `styles`, 그 시트의 `destroy`                                                                                                           | 셀의 스타일(`styles: 'cache'`)                                                           |
+| 대상                 | 멤버                                                                                                                                    | 대안                                                                    |
+| -------------------- | --------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
+| 워크북               | `model`·`media` 대입, `clearThemes`                                                                                                     | 필요한 속성만 수정하고 이미지는 `addImage`로 추가                       |
+| 워크시트             | `model` 대입                                                                                                                            | 필요한 속성만 수정                                                      |
+| 행                   | `destroy`, `getCellEx`                                                                                                                  | `ws.spliceRows`, `getCell`                                              |
+| 셀                   | `destroy`, `unmerge`                                                                                                                    | `value`에 `null` 대입. 병합 해제는 `ws.unMergeCells`                    |
+| `ws.pageSetup`       | `rowBreaks`, `colBreaks`                                                                                                                | `row.addPageBreak()`                                                    |
+| `wb.definedNames`    | `getMatrix`, `normaliseMatrix`                                                                                                          | `getRanges`, `forEach`                                                  |
+| 표                   | `cacheState`, `store`, `load`, `validate`. `ref`, `tableRef`, `displayName`, `model` 대입                                               | `commit()`과 행·열·이름 관련 멤버. 표의 위치는 바꿀 수 없음             |
+| 표의 열              | `style`·`totalsRowResult` 대입                                                                                                          | `addTable`에서 열의 `style` 지정. 요약 결과는 Excel이 파일을 열 때 계산 |
+| 스트리밍 쓰기        | `addStyles`, `addThemes`, `addOfficeRels`, `addContentTypes`, `addApp`, `addCore`, `addSharedStrings`, `addWorkbookRels`, `addWorkbook` | 호출할 필요 없음. ExcelJS가 `commit()` 과정에서 내부적으로 쓰는 멤버    |
+| 스트리밍 쓰기의 시트 | `destroy`, `model`, `stream`                                                                                                            | `commit()`                                                              |
+| 스트리밍 읽기        | `styles`, 그 시트의 `destroy`                                                                                                           | 셀의 스타일(`styles: 'cache'`)                                          |
 
 **옵션과 값.** 다음도 지원하지 않습니다.
 
-- `addWorksheet`는 `properties`, `views`, `pageSetup`, `headerFooter` 옵션만 지원합니다. `state` 등 다른 옵션을
+- `addWorksheet`는 `properties`, `views`, `pageSetup`, `headerFooter`, `state` 옵션만 지원합니다. 다른 옵션을
   넘기면 오류가 발생합니다.
 - `insertRow`의 행 스타일 옵션 `'i'`와 `'o'`. 행을 삽입한 다음 스타일을 지정하세요.
 - 데이터 행이 없는 표(Excel에서 열리지 않습니다)와 표의 열보다 값이 많은 행.
@@ -144,6 +144,9 @@ ExcelJS README의 예제가 compat에서도 동작하는지 테스트로 확인�
   제거하세요.
 - **시트 이름을 바꾸면 수식에 쓰인 이름도 바뀝니다.** 시트를 삭제하면 Excel처럼 `#REF!`가 됩니다. ExcelJS에서는
   존재하지 않는 시트를 계속 참조합니다.
+- **숨긴 시트는 Excel에서도 숨겨진 채로 열립니다.** 숨긴 시트의 탭이 선택되어 있으면 Excel이 그 시트를 다시
+  표시하거나, 보이는 시트와 그룹으로 묶어 함께 편집합니다. 그래서 저장할 때 다른 탭을 선택해 둡니다. 모든 시트를
+  숨긴 워크북은 저장할 때 오류가 발생합니다. ExcelJS는 둘 다 처리하지 않습니다.
 - 아직 아무것도 하지 않은 시트의 `ws.columns`는 `null`이 아니라 `[]`입니다.
 
 ### 셀과 스타일 {#cells-and-styles}

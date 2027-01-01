@@ -311,6 +311,24 @@ describe('Worksheet', () => {
     expect([ws.name, ws.id, ws.state]).toEqual(['S', 1, 'visible']);
   });
 
+  it('is hidden and shown, from addWorksheet too', async () => {
+    const wb = new Workbook();
+    wb.addWorksheet('Lists', { state: 'hidden' });
+    const data = wb.addWorksheet('Data');
+    const late = wb.addWorksheet('Late', { state: 'visible' });
+    late.state = 'veryHidden';
+    const back = new Workbook();
+    await back.xlsx.load(await wb.xlsx.writeBuffer());
+    expect(back.worksheets.map((ws) => ws.state)).toEqual([
+      'hidden',
+      'visible',
+      'veryHidden',
+    ]);
+    // Excel shows one again by itself; ExcelJS writes the file all the same.
+    data.state = 'hidden';
+    await expect(wb.xlsx.writeBuffer()).rejects.toThrow(/not hidden/);
+  });
+
   it('is renamed, with everything that named it following', async () => {
     const wb = new Workbook();
     const data = wb.addWorksheet('Data');

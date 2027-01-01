@@ -1,7 +1,7 @@
 import type { CellRange } from '../model/address';
 import type { Relationship } from '../opc';
 import type { WriteOptions } from '../validate/rules';
-import type { SheetEntry } from './workbook';
+import type { SheetEntry, SheetState } from './workbook';
 import type { SheetContext } from './worksheet';
 
 import { MAX_ROWS, columnName } from '../model/address';
@@ -95,6 +95,7 @@ import {
   mentionsSheet,
   renameSheetReferences,
 } from './sheet-copy';
+import { unpickedViews } from './sheet-views';
 import { StylesPart } from './styles';
 import {
   MAX_TABLE_NAME_LENGTH,
@@ -110,7 +111,12 @@ import {
   whyExcelNameIsWrong,
 } from './tables';
 import { VML_CONTENT_TYPE, VML_RELATIONSHIP, vmlBlocks } from './vml';
-import { type NamePlan, WorkbookPart, quoteSheetName } from './workbook';
+import {
+  type NamePlan,
+  WorkbookPart,
+  checkSheetState,
+  quoteSheetName,
+} from './workbook';
 import { WorksheetPart } from './worksheet';
 
 export const CONTENT_TYPE = {
@@ -990,6 +996,23 @@ export class SpreadsheetDocument {
   }
 
   /**
+   * Takes the tab of each sheet hidden here out of the ones picked. Excel
+   * keeps it in the group otherwise (16.118.1 measured, 2027-01-02), and
+   * what is typed into the sheet shown goes into the hidden one as well.
+   */
+  private unpickHiddenSheets(): void {
+    for (const { entry, worksheet } of this.sheets) {
+      if (!worksheet || entry.state === 'visible') continue;
+      if (!this.workbook.isRestated(entry)) continue;
+      const views = unpickedViews(
+        worksheet.section('sheetViews'),
+        worksheet.ns,
+      );
+      if (views !== undefined) worksheet.replaceSection('sheetViews', views);
+    }
+  }
+
+  /**
    * Writes changed parts into the package. Unchanged parts are not touched, so
    * an unmodified document produces the original bytes.
    */
@@ -997,7 +1020,9 @@ export class SpreadsheetDocument {
     if (this.sheets.length === 0)
       throw new WriteError('a workbook needs at least one sheet');
     if (!this.isModified) return;
+    this.workbook.checkShown();
     this.checkSharedSheets();
+    this.unpickHiddenSheets();
     // Parts a sheet copy took as its own, byte for byte, and its charts.
     for (const [partName, source] of this.copiedParts)
       this.pkg.setPart(
@@ -1933,6 +1958,20 @@ export class SpreadsheetDocument {
         mentions: readMentions(text),
         changed: true,
       });
+  }
+
+  /**
+   * Shows sheet `sheet` or hides it. That a workbook needs one that is
+   * shown is asked as it is written (see {@link WorkbookPart.checkShown}).
+   */
+  setSheetState(sheet: SheetHandle, state: SheetState): void {
+    checkSheetState(state);
+    if (sheet.entry.state === state) return;
+    if (this.workbook.ns.strict)
+      throw new WriteError(
+        `cannot change whether sheet "${sheet.entry.name}" is shown: editing Strict OOXML workbooks is not supported`,
+      );
+    sheet.entry.state = state;
   }
 
   /**

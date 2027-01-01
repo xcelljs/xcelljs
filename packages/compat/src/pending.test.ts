@@ -61,9 +61,8 @@ describe('what compat does not carry yet', () => {
 
   it('refuses what it would otherwise drop on the floor', () => {
     const workbook = new Workbook();
-    // ExcelJS lets a sheet be added hidden; the core cannot hide one yet.
     expect(() =>
-      workbook.addWorksheet('S', { state: 'hidden' } as never),
+      workbook.addWorksheet('S', { orientation: 'x' } as never),
     ).toThrow(/addWorksheet options/);
     const sheet = workbook.addWorksheet('S');
     // README: `addRow(rowValues, 'i')` — take the style of the row above.
@@ -75,9 +74,6 @@ describe('what compat does not carry yet', () => {
     expect(() => {
       sheet.columns = [{ key: 'd', values: [1, 2] }] as never;
     }).toThrow(/`values` in a column definition/);
-    expect(() => {
-      sheet.state = 'hidden';
-    }).toThrow(/visibility/);
   });
 
   it('puts every pending name on its own class', () => {

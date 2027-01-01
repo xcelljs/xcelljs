@@ -152,6 +152,8 @@ export type {
   ValidationType,
   ValidationValue,
   DefinedName,
+  SheetState,
+  SheetWriterOptions,
   WindowVisibility,
   WorkbookView,
   WorkbookViewLike,
