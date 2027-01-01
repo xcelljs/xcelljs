@@ -700,6 +700,7 @@ export class Workbook {
       noteImagePart: (part, id) => images.noteImagePart(part, id),
       imagePart: (part) => images.imagePart(part),
       partOfImage: (id) => images.partOfImage(id),
+      scratch: () => new Workbook(),
     };
   }
 

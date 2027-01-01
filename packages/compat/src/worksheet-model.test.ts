@@ -306,12 +306,4 @@ describe('ws.model', () => {
     void ws.model;
     expect(reached()).toBe(before);
   });
-
-  it('refuses a whole sheet written at once', () => {
-    const ws = sheet();
-    const model = ws.model;
-    expect(() => {
-      ws.model = model;
-    }).toThrow(/cannot take a whole sheet’s model/);
-  });
 });

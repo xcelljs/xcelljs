@@ -80,11 +80,16 @@ import { CompatHeaderFooter, CompatPageSetup } from './page-setup';
 import { definePending } from './pending';
 import { Range } from './range';
 import { Row } from './row';
+import {
+  type CompatWorksheetModelInput,
+  writeSheetModel,
+} from './sheet-model-write';
 import { SheetProperties } from './sheet-properties';
 import { handleFor, writeProtection } from './sheet-protection';
 import { fullPatch, mergedStyle, toCoreStyle } from './style';
 import {
   Table,
+  type TablePlan,
   findTable,
   fromCoreTable,
   planTable,
@@ -1640,15 +1645,16 @@ export class Worksheet {
   }
 
   /**
-   * Writing a whole sheet at once is not here (apps/docs/migration.md):
-   * ExcelJS's setter is its reader's way in, and it throws the sheet's
-   * merges away — `ws.model = ws.model` alone writes a file with no
-   * `<mergeCells>` (4.4.0 measured, 2026-12-08).
+   * Fills a new sheet with what another reads as. ExcelJS loses the
+   * merges unless they come as `mergeCells` too, and the page breaks
+   * always; both are taken here. Like ExcelJS it leaves `state` alone
+   * (4.4.0 measured, 2027-01-02).
    */
-  set model(_model: CompatWorksheetModel) {
-    throw new XcellError(
-      '@xcelljs/compat cannot take a whole sheet’s model; see https://xcelljs.github.io/xcelljs/migration',
-    );
+  set model(model: CompatWorksheetModelInput) {
+    writeSheetModel(this, model, {
+      image: (id) => this.owner.imageBytes(id),
+      scratch: () => this.owner.scratch(),
+    });
   }
 
   // ===== rows ==============================================================
@@ -3218,8 +3224,16 @@ export class Worksheet {
    * the rows. A refused table leaves the sheet exactly as it was.
    */
   addTable(model: TableLike): Table {
-    const { input, footprint, clear, data, styles, results, range } =
-      planTable(model);
+    return this.placeTable(planTable(model));
+  }
+
+  /** @internal Makes a table of cells that are there, leaving its rows be. */
+  putTableOver(model: TableLike): Table {
+    return this.placeTable({ ...planTable(model), data: [] });
+  }
+
+  private placeTable(plan: TablePlan): Table {
+    const { input, footprint, clear, data, styles, results, range } = plan;
     // The core turns down a table that lands on another, but the cells go
     // in before it is asked, and clearing a cell in another table's totals
     // row takes that column's total off — a change that lives in the other
@@ -5009,6 +5023,8 @@ export interface ImageHolder {
   /** Takes a sheet out of the workbook (`ws.destroy()`). */
   removeSheet(sheet: { readonly core: CoreWorksheet }): void;
   imageBytes(id: number): { data: Uint8Array; extension: string };
+  /** An empty workbook, to try something in. */
+  scratch(): Workbook;
   /** Says which id the bytes in a part were added under. */
   noteImagePart(part: string, id: number): void;
   /** The id for a picture's media part, counting from 0 as ExcelJS does. */

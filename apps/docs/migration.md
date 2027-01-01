@@ -82,18 +82,18 @@ addresses, not objects.
 
 ## What works
 
-| Area                   | State                                                                                                                                   |
-| ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
-| Files                  | `xlsx.readFile`, `writeFile`, `load`, `read`, `write` and `writeBuffer`                                                                 |
-| Workbooks              | Properties, calculation properties, views, defined names, `eachSheet`, renaming and removing sheets; `model` can be read                |
-| Worksheets             | Properties, views, page setup, headers and footers, page breaks, protection, autofilter; `model` can be read                            |
-| Rows and columns       | Values, sizes, hiding, grouping, `eachRow`, `eachCell`, `spliceRows`, `spliceColumns`, `insertRow(s)`, `duplicateRow`, `row.splice`     |
-| Cells                  | Every value type, styles, merges, notes with their boxes, hyperlinks, names, data validation, shared and array formulas                 |
-| Tables                 | Adding, reading, renaming and removing; rows and columns; totals and header rows; filter buttons; styles                                |
-| Conditional formatting | Adding, reading and removing, the Excel 2010 rules (`x14`) too                                                                          |
-| Pictures               | Over cells, behind the cells, with hyperlinks                                                                                           |
-| CSV                    | `readFile`, `writeFile`, `read`, `write`, `writeBuffer` with `map`, `dateFormats`, `dateFormat`, `parserOptions` and `formatterOptions` |
-| Streaming              | `stream.xlsx.WorkbookWriter` and `stream.xlsx.WorkbookReader`                                                                           |
+| Area                   | State                                                                                                                                     |
+| ---------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| Files                  | `xlsx.readFile`, `writeFile`, `load`, `read`, `write` and `writeBuffer`                                                                   |
+| Workbooks              | Properties, calculation properties, views, defined names, `eachSheet`, renaming and removing sheets; `model` can be read                  |
+| Worksheets             | Properties, views, page setup, headers and footers, page breaks, protection, autofilter; `model` can be read, and assigned to a new sheet |
+| Rows and columns       | Values, sizes, hiding, grouping, `eachRow`, `eachCell`, `spliceRows`, `spliceColumns`, `insertRow(s)`, `duplicateRow`, `row.splice`       |
+| Cells                  | Every value type, styles, merges, notes with their boxes, hyperlinks, names, data validation, shared and array formulas                   |
+| Tables                 | Adding, reading, renaming and removing; rows and columns; totals and header rows; filter buttons; styles                                  |
+| Conditional formatting | Adding, reading and removing, the Excel 2010 rules (`x14`) too                                                                            |
+| Pictures               | Over cells, behind the cells, with hyperlinks                                                                                             |
+| CSV                    | `readFile`, `writeFile`, `read`, `write`, `writeBuffer` with `map`, `dateFormats`, `dateFormat`, `parserOptions` and `formatterOptions`   |
+| Streaming              | `stream.xlsx.WorkbookWriter` and `stream.xlsx.WorkbookReader`                                                                             |
 
 The examples of the ExcelJS README run as tests in this repository.
 
@@ -104,7 +104,6 @@ The examples of the ExcelJS README run as tests in this repository.
 | On                | Members                                                                                                                                 | Instead                                                                          |
 | ----------------- | --------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
 | Workbook          | assigning `model` or `media`, `clearThemes`                                                                                             | Change the parts you mean; add pictures with `addImage`                          |
-| Worksheet         | assigning `model`                                                                                                                       | Change the parts you mean                                                        |
 | Row               | `destroy`, `getCellEx`                                                                                                                  | `ws.spliceRows`, `getCell`                                                       |
 | Cell              | `destroy`, `unmerge`                                                                                                                    | Set `value` to `null`; `ws.unMergeCells` for the whole block                     |
 | `ws.pageSetup`    | `rowBreaks`, `colBreaks`                                                                                                                | `row.addPageBreak()`                                                             |
@@ -119,6 +118,11 @@ The examples of the ExcelJS README run as tests in this repository.
 
 - `addWorksheet` takes `properties`, `views`, `pageSetup`, `headerFooter` and `state`;
   others are refused.
+- `copy.model = { ...ws.model, name: 'copy' }` fills a **new** sheet; one that holds
+  something, and a key no model has, are refused, and then nothing of the model is
+  written. Merges come along without `mergeCells`, and so do page breaks and the borders
+  of merged cells, which ExcelJS loses. As in ExcelJS, `state` is not taken. A table
+  needs a new name: `tables: ws.model.tables.map((t) => ({ ...t, name, displayName: name }))`.
 - A table with no rows of data, which Excel does not open, and a row longer than the
   table is wide.
 - `ws.addImage(id, 'B2')`. For a picture at one cell give `{ tl, ext }`; a range
