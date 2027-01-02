@@ -74,12 +74,13 @@ Bundled and minified by Vite 8, then gzipped.
 
 | Program                               | Minified | gzip   |
 | ------------------------------------- | -------- | ------ |
-| xcelljs: read, edit, write a workbook | 513 KB   | 158 KB |
-| xcelljs: stream rows out              | 416 KB   | 131 KB |
-| xcelljs: stream rows in               | 350 KB   | 110 KB |
-| xcelljs: stream CSV in and out        | 48 KB    | 19 KB  |
-| xcelljs: everything it exports        | 543 KB   | 167 KB |
-| ExcelJS: anything                     | 909 KB   | 249 KB |
+| xcelljs: read, edit, write a workbook | 534 KB   | 165 KB |
+| xcelljs: stream rows out              | 417 KB   | 131 KB |
+| xcelljs: stream rows in               | 353 KB   | 110 KB |
+| xcelljs: stream CSV in and out        | 44 KB    | 17 KB  |
+| xcelljs: everything it exports        | 563 KB   | 173 KB |
+| `@xcelljs/compat`: anything           | 770 KB   | 232 KB |
+| ExcelJS: anything                     | 905 KB   | 248 KB |
 
 ExcelJS gives bundlers one finished file, so its size does not depend on what is
 used of it.
