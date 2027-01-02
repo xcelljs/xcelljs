@@ -328,6 +328,19 @@ describe('taking a sheet out of the part', () => {
   });
 });
 
+describe('moving a sheet in the part', () => {
+  it('leaves a window at a place no sheet has', () => {
+    const wb = WorkbookPart.parse(
+      `${root}<sheets><sheet name="A" r:id="rId1"/><sheet name="B" r:id="rId2"/></sheets>` +
+        '<bookViews><workbookView activeTab="7" firstSheet="1"/></bookViews></workbook>',
+    );
+    wb.moveSheet(1, 0);
+    expect(wb.views.map((view) => [view.activeTab, view.firstSheet])).toEqual([
+      [7, 0],
+    ]);
+  });
+});
+
 describe('_xlnm._FilterDatabase names', () => {
   const sheets =
     '<sheets><sheet name="Data" sheetId="1" r:id="rId1"/><sheet name="My Sheet" sheetId="2" r:id="rId2"/></sheets>';

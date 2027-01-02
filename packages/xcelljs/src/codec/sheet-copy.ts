@@ -250,6 +250,22 @@ export function mentionsSheet(formula: string, name: string): boolean {
   });
 }
 
+/**
+ * The two ends of each reference spanning sheets (`First:Last!A1`) in a
+ * formula, lower-cased. One into another workbook is none of this one's.
+ */
+export function sheetSpans(formula: string): [string, string][] {
+  if (!/:[^:!]*!/u.test(formula)) return [];
+  const tokens = tokenize(formula);
+  return tokens.flatMap((token, i) => {
+    if (token.kind !== 'word' || tokens[i - 1]?.kind === 'bracket') return [];
+    const ends = sheetPrefix(token.text)?.sheet.toLowerCase().split(':');
+    return ends?.length === 2 && !ends[0]!.startsWith('[')
+      ? [[ends[0]!, ends[1]!] as [string, string]]
+      : [];
+  });
+}
+
 /** One name or a span of them, written as a formula writes it. */
 function quoteSpan(ends: readonly string[]): string {
   const written = ends.map((end) => quoteSheetName(end));

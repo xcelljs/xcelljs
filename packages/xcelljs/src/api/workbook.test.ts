@@ -727,6 +727,16 @@ describe('Workbook', () => {
     expect(wb.document.sheets).toHaveLength(2);
   });
 
+  it('moves worksheets among themselves, past a chartsheet', async () => {
+    const wb = await withChartsheet();
+    wb.addSheet('More');
+    const order = () => wb.document.sheets.map((held) => held.entry.name);
+    wb.moveSheet('More', 0);
+    expect(order()).toEqual(['Chart', 'More', 'Data']);
+    wb.moveSheet('More', 1);
+    expect(order()).toEqual(['Chart', 'Data', 'More']);
+  });
+
   it('counts past every sheet the file names when it gives out an id', async () => {
     const plain = new Workbook();
     expect(plain.nextSheetId).toBe(1);

@@ -192,6 +192,15 @@ copied, or inside a drawing that is itself being copied.
 
 <!-- #endregion row-edits -->
 
+### Ordering sheets
+
+```ts
+wb.moveSheet('Summary', 0); // the first tab; places count from 0
+```
+
+The names of a sheet, its print area and the tab a window has picked go with it. A move
+that would turn a reference spanning sheets (`First:Last!A1`) round is refused.
+
 ### Copying sheets
 
 ```ts

@@ -561,6 +561,7 @@ export class Workbook {
       this.themesFailed = themes.failed;
       this.document = withExcelJsDates(document);
       this.sheets = new Map();
+      this.orders = new Map(document.sheets.map(({ id }, at) => [id, at]));
       // What the file says is all it says: ExcelJS reads these over its
       // own constructor's values, so a file with no properties part has
       // no creator and no dates (measured 4.4.0, 2026-11-30).
@@ -709,12 +710,54 @@ export class Workbook {
     return {
       book: this,
       removeSheet: (sheet) => this.removeSheet(sheet),
+      orderNo: (sheet) => this.orderNo(sheet),
+      setOrderNo: (sheet, to) => this.setOrderNo(sheet, to),
       imageBytes: (id) => images.bytes(id),
       noteImagePart: (part, id) => images.noteImagePart(part, id),
       imagePart: (part) => images.imagePart(part),
       partOfImage: (id) => images.partOfImage(id),
       scratch: () => new Workbook(),
     };
+  }
+
+  /** What each sheet is ordered by, by its id (`ws.orderNo`). */
+  private orders = new Map<number, number>();
+
+  private orderNo(sheet: CoreWorksheet): number {
+    let held = this.orders.get(sheet.id);
+    if (held === undefined) {
+      held = Math.max(0, ...this.orders.values()) + 1;
+      this.orders.set(sheet.id, held);
+    }
+    return held;
+  }
+
+  /**
+   * Puts a sheet where its new number has it among the others. A sheet
+   * that says its tab is picked keeps the window on it, as in Excel;
+   * otherwise `wb.views` names a place and not a sheet, as in ExcelJS.
+   */
+  private setOrderNo(sheet: CoreWorksheet, to: number): void {
+    if (typeof to !== 'number' || Number.isNaN(to))
+      throw new XcellError(
+        `a sheet's \`orderNo\` must be a number, not ${String(to)}`,
+      );
+    const order = (held: CoreWorksheet) =>
+      held === sheet ? to : this.orderNo(held);
+    // Ids are given in the order the sheets were added.
+    const wanted = [...this.document.sheets]
+      .sort((a, b) => a.id - b.id)
+      .sort((a, b) => order(a) - order(b));
+    const { views } = this.document;
+    for (const [at, held] of wanted.entries())
+      if (this.document.sheets[at] !== held)
+        this.document.moveSheet(held.name, at);
+    this.orders.set(sheet.id, to);
+    if (
+      views.length > 0 &&
+      !wanted.some((held) => held.views.some((view) => view.selected))
+    )
+      this.document.views = views;
   }
 
   private wrap(core: CoreWorksheet): Worksheet {
@@ -793,6 +836,7 @@ export class Workbook {
       );
     const next = Math.max(0, ...this.document.sheets.map((s) => s.id)) + 1;
     const sheet = this.wrap(this.document.addSheet(name ?? `sheet${next}`));
+    this.orderNo(sheet.core);
     sheet.unsaidViews = JSON.stringify(sheet.core.views);
     // Both or neither: a page setup the core turns down leaves the new
     // sheet printing as a new sheet does. The sheet itself stays, since
@@ -882,6 +926,7 @@ export class Workbook {
     if (!held) return;
     this.document.removeSheet(held.name);
     this.sheets.delete(held.id);
+    this.orders.delete(held.id);
   }
 }
 

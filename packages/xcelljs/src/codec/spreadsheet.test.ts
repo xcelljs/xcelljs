@@ -293,6 +293,9 @@ describe('SpreadsheetDocument.open', () => {
     expect(() => doc.renameSheet(doc.sheet('S')!, 'Other')).toThrow(
       'cannot rename sheet "S": editing Strict OOXML workbooks is not supported',
     );
+    expect(() => doc.moveSheet(doc.sheet('S')!, 0)).toThrow(
+      'cannot move sheet "S": editing Strict OOXML workbooks is not supported',
+    );
     expect(() => doc.removeSheet(doc.sheet('S')!)).toThrow(
       'cannot remove sheet "S": editing Strict OOXML workbooks is not supported',
     );

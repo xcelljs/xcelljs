@@ -663,6 +663,20 @@ export class Worksheet {
     return this.told ?? this.core.id;
   }
 
+  /**
+   * What the sheets of a workbook are ordered by: `wb.worksheets` and the
+   * tabs in the file go from the lowest to the highest, and two that say
+   * the same stand as they were added. As in ExcelJS, a file's sheets
+   * count from 0 and one added is one past the highest.
+   */
+  get orderNo(): number {
+    return this.owner.orderNo(this.core);
+  }
+
+  set orderNo(to: number) {
+    this.owner.setOrderNo(this.core, to);
+  }
+
   get state(): 'visible' | 'hidden' | 'veryHidden' {
     return this.core.state;
   }
@@ -5069,6 +5083,9 @@ export interface ImageHolder {
   readonly book: Workbook;
   /** Takes a sheet out of the workbook (`ws.destroy()`). */
   removeSheet(sheet: { readonly core: CoreWorksheet }): void;
+  /** What a sheet is ordered by (`ws.orderNo`), and putting it elsewhere. */
+  orderNo(sheet: CoreWorksheet): number;
+  setOrderNo(sheet: CoreWorksheet, to: number): void;
   imageBytes(id: number): { data: Uint8Array; extension: string };
   /** An empty workbook, to try something in. */
   scratch(): Workbook;

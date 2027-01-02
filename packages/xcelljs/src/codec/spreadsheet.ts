@@ -94,6 +94,7 @@ import {
   dropSheetReferences,
   mentionsSheet,
   renameSheetReferences,
+  sheetSpans,
 } from './sheet-copy';
 import { unpickedViews } from './sheet-views';
 import { StylesPart } from './styles';
@@ -1903,6 +1904,88 @@ export class SpreadsheetDocument {
         mentions: readMentions(text),
         changed: true,
       });
+  }
+
+  /**
+   * Puts a worksheet at `to`, counting the worksheets from 0. The names of
+   * one sheet and the tab a window has picked go with their sheet.
+   *
+   * A reference spanning sheets (`First:Last!A1`) reads the sheets that
+   * stand between the two, so Excel is asked to work the workbook out
+   * again where those are others now. Where a move puts its last sheet
+   * before its first, Excel has the reference name the next sheet along
+   * (`Aa:Cc` is `Bb:Cc` once `Aa` is behind `Cc`, and `Aa:Bb` is `Bb`
+   * alone: 16.118, 2027-01-02); that is refused, changing nothing.
+   */
+  moveSheet(sheet: SheetHandle, to: number): void {
+    const { name } = sheet.entry;
+    const refuse = (why: string): never => {
+      throw new WriteError(`cannot move sheet "${name}": ${why}`);
+    };
+    if (this.workbook.ns.strict)
+      refuse('editing Strict OOXML workbooks is not supported');
+    const others = this.sheets.filter(
+      (other) => other !== sheet && other.worksheet !== undefined,
+    );
+    if (!Number.isInteger(to) || to < 0 || to > others.length)
+      refuse(
+        `its place must be a whole number from 0 to ${others.length}, not ${to}`,
+      );
+    const was = this.sheets;
+    const now = was.filter((other) => other !== sheet);
+    // A chart sheet between two worksheets stays behind the first.
+    const next = others[to];
+    const last = others.at(-1);
+    now.splice(
+      next
+        ? now.indexOf(next)
+        : last
+          ? now.indexOf(last) + 1
+          : was.indexOf(sheet),
+      0,
+      sheet,
+    );
+    const from = was.indexOf(sheet);
+    const at = now.indexOf(sheet);
+    if (at === from) return;
+    const order = (sheets: readonly SheetHandle[]) =>
+      sheets.map((held) => held.entry.name.toLowerCase());
+    const [before, after] = [order(was), order(now)];
+    let read = false;
+    for (const formula of this.everyFormula())
+      for (const [first, end] of sheetSpans(formula)) {
+        const [a, b] = [before.indexOf(first), before.indexOf(end)];
+        // One naming a sheet that is not there reads nothing either way.
+        if (a === -1 || b === -1) continue;
+        const [c, d] = [after.indexOf(first), after.indexOf(end)];
+        if (a <= b !== c <= d)
+          refuse(
+            `a reference spanning sheets would run from its last to its first (${formula})`,
+          );
+        const between = (held: number, one: number, two: number) =>
+          held >= Math.min(one, two) && held <= Math.max(one, two);
+        if (
+          before.some(
+            (held, place) =>
+              between(place, a, b) !== between(after.indexOf(held), c, d),
+          )
+        )
+          read = true;
+      }
+    was.splice(at, 0, ...was.splice(from, 1));
+    this.workbook.moveSheet(from, at);
+    if (read) this.workbook.requestFullCalculation();
+  }
+
+  /** Every formula of the workbook that may read another sheet. */
+  private *everyFormula(): IterableIterator<string> {
+    for (const { worksheet } of this.sheets) {
+      if (!worksheet) continue;
+      yield* worksheet.formulaTexts();
+      yield* worksheet.ruleFormulas();
+    }
+    for (const { formula } of this.workbook.definedNameEntries()) yield formula;
+    for (const chart of this.charts.values()) yield* chart.mentions.formulas;
   }
 
   /** Sheets taken out here, whose parts go when the workbook is written. */

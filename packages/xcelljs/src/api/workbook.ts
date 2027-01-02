@@ -176,6 +176,38 @@ export class Workbook {
   }
 
   /**
+   * Puts worksheet `name` (case-insensitive) at `to`, counting from 0 as
+   * {@link sheets} does; the others keep their order. What belongs to a
+   * sheet goes with it, and the sheet a window opens on stays that one.
+   *
+   * A reference spanning sheets (`First:Last!A1`) reads the sheets that
+   * stand between the two, as in Excel. A move that would put its last
+   * sheet before its first is refused and nothing is changed.
+   */
+  moveSheet(name: string, to: number): void {
+    const handle = this.document.sheet(name);
+    if (!handle) throw new XcellError(`no sheet named "${name}"`);
+    // A window saying nothing opens on the first sheet, and Excel writes
+    // that sheet as picked. Once another comes first, the window has to
+    // say so: Excel would open the two picked together, and what is typed
+    // into the one would go into both.
+    const first = this.document.sheets[0]!;
+    this.document.moveSheet(handle, to);
+    const activeTab = this.document.sheets.indexOf(first);
+    if (activeTab === 0) return;
+    if (!this.wrap(first)?.views.some((view) => view.selected)) return;
+    const { workbook } = this.document;
+    const views: readonly WorkbookViewLike[] =
+      workbook.views.length === 0 ? [{}] : workbook.views;
+    workbook.setViews(
+      views.map((view) => ({
+        ...view,
+        activeTab: view.activeTab ?? activeTab,
+      })),
+    );
+  }
+
+  /**
    * What the workbook says about itself (`docProps/core.xml`): who wrote
    * it, what it is called, when it was made, changed and printed. Excel
    * shows these in File ▸ Properties.
