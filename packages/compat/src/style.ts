@@ -391,50 +391,52 @@ function fromCoreGradient(
 }
 
 /**
- * Each part of a style on its own, as ExcelJS hands it over: `null` when
- * the holder has nothing of its own there — which is what ExcelJS gives
- * for a cell it has no format record for.
+ * Each part of a style on its own, as ExcelJS hands it over: `undefined`
+ * when the holder has nothing of its own there, whether or not it comes
+ * from a file (4.4.0 measured, 2027-01-02).
  *
  * They are read one at a time on purpose: asking for one part of a cell's
  * format must not depend on compat being able to say the rest.
  */
-export function numFmtOf(style: CellStyle, fallback: CellStyle): string | null {
+export function numFmtOf(
+  style: CellStyle,
+  fallback: CellStyle,
+): string | undefined {
   return style.numberFormat === fallback.numberFormat
-    ? null
+    ? undefined
     : style.numberFormat;
 }
 
 export function fontOf(
   style: CellStyle,
   fallback: CellStyle,
-): CompatFont | null {
-  return same(style.font, fallback.font) ? null : fromCoreFont(style.font);
+): CompatFont | undefined {
+  return same(style.font, fallback.font) ? undefined : fromCoreFont(style.font);
 }
 
 export function fillOf(
   style: CellStyle,
   fallback: CellStyle,
-): CompatFillLike | null {
-  return same(style.fill, fallback.fill) ? null : fromCoreFill(style.fill);
+): CompatFillLike | undefined {
+  return same(style.fill, fallback.fill) ? undefined : fromCoreFill(style.fill);
 }
 
 export function borderOf(
   style: CellStyle,
   fallback: CellStyle,
-): CompatBorders | null {
-  if (same(style.border, fallback.border)) return null;
-  const border = fromCoreBorder(style.border);
-  return border ?? null;
+): CompatBorders | undefined {
+  if (same(style.border, fallback.border)) return undefined;
+  return fromCoreBorder(style.border);
 }
 
-export function alignmentOf(style: CellStyle): CompatAlignment | null {
+export function alignmentOf(style: CellStyle): CompatAlignment | undefined {
   return style.alignment === undefined
-    ? null
+    ? undefined
     : fromCoreAlignment(style.alignment);
 }
 
-export function protectionOf(style: CellStyle): CompatProtection | null {
-  return style.protection === undefined ? null : { ...style.protection };
+export function protectionOf(style: CellStyle): CompatProtection | undefined {
+  return style.protection === undefined ? undefined : { ...style.protection };
 }
 
 function same(a: unknown, b: unknown): boolean {

@@ -30,22 +30,36 @@ async function rows(body: string): Promise<Uint8Array> {
   return repack(bytes, { [part]: () => new TextEncoder().encode(made) });
 }
 
+/**
+ * A value as a streaming read gives it: it has not seen the cells that read
+ * a shared formula yet, and like ExcelJS's own says nothing of them.
+ */
+function own(value: unknown): unknown {
+  const held = value as { shareType?: string } | null | undefined;
+  if (held?.shareType !== 'shared') return value;
+  const { shareType: _, ref: __, ...rest } = held as Record<string, unknown>;
+  return rest;
+}
+
 /** Every row of every sheet, read as a file and read as a stream. */
 async function both(
   bytes: Uint8Array,
 ): Promise<{ loaded: string[]; streamed: string[] }> {
-  const say = (sheet: string, row: Row): string =>
-    `${sheet} ${row.number} ${JSON.stringify(row.values)}`;
+  const say = (sheet: string, row: Row, values: unknown): string =>
+    `${sheet} ${row.number} ${JSON.stringify(values)}`;
   const streamed: string[] = [];
   for await (const sheet of new stream.xlsx.WorkbookReader(bytes, {
     hyperlinks: 'cache',
   }))
-    for await (const row of sheet) streamed.push(say(sheet.name, row));
+    for await (const row of sheet)
+      streamed.push(say(sheet.name, row, row.values));
   const loaded: string[] = [];
   const wb = new Workbook();
   await wb.xlsx.load(bytes);
   for (const sheet of wb.worksheets)
-    sheet.eachRow((row) => loaded.push(say(sheet.name, row)));
+    sheet.eachRow((row) =>
+      loaded.push(say(sheet.name, row, (row.values as unknown[]).map(own))),
+    );
   return { loaded, streamed };
 }
 
@@ -286,7 +300,7 @@ describe('reading a workbook row by row', () => {
     // ExcelJS leaves both out unless it is asked for them (4.4.0
     // measured) — though a date is still a date here, since the core
     // reads the formats to tell one (apps/docs/migration.md).
-    expect(await read()).toEqual({ bold: null, linked: 'site' });
+    expect(await read()).toEqual({ bold: undefined, linked: 'site' });
     expect(await read({ styles: 'cache', hyperlinks: 'cache' })).toEqual({
       bold: expect.objectContaining({ bold: true }),
       linked: { text: 'site', hyperlink: 'https://example.com/' },
@@ -405,7 +419,7 @@ describe('reading a workbook row by row', () => {
           const values = (row.values as unknown[]).map((value, col) => {
             if (col === 0) return value;
             const cell = sheet.getCell(number, col);
-            return cell.isMerged && cell.master !== cell ? null : value;
+            return cell.isMerged && cell.master !== cell ? null : own(value);
           });
           loaded.push(say(sheet.name, number, values));
         });

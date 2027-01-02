@@ -13,7 +13,12 @@ describe('Worksheet', () => {
   it('fills a range with one formula the cells share', () => {
     const ws = new Workbook().addWorksheet('S');
     ws.fillFormula('B2:C3', 'A1', [1, 2, 3, 4]);
-    expect(ws.getCell('B2').value).toEqual({ formula: 'A1', result: 1 });
+    expect(ws.getCell('B2').value).toEqual({
+      formula: 'A1',
+      result: 1,
+      shareType: 'shared',
+      ref: 'B2:C3',
+    });
     expect(ws.getCell('C3').value).toEqual({
       sharedFormula: 'B2',
       result: 4,
@@ -35,7 +40,10 @@ describe('Worksheet', () => {
     // value, and a longer one has its tail ignored, as ExcelJS does.
     const short = new Workbook().addWorksheet('S');
     short.fillFormula('A1:A3', 'B1+1', [7]);
-    expect(short.getCell('A1').value).toEqual({ formula: 'B1+1', result: 7 });
+    expect(short.getCell('A1').value).toMatchObject({
+      formula: 'B1+1',
+      result: 7,
+    });
     expect(short.getCell('A3').value).toEqual({ sharedFormula: 'A1' });
     const long = new Workbook().addWorksheet('S');
     long.fillFormula('A1:A2', 'B1+1', [1, 2, 3, 4]);
@@ -46,13 +54,19 @@ describe('Worksheet', () => {
     // With no results at all, Excel works them out when it opens the file.
     const bare = new Workbook().addWorksheet('S');
     bare.fillFormula('A1:A2', 'B1+1');
-    expect(bare.getCell('A1').value).toEqual({ formula: 'B1+1' });
+    expect(bare.getCell('A1').formula).toBe('B1+1');
+    expect(bare.getCell('A1').result).toBeUndefined();
     expect(bare.getCell('A2').value).toEqual({ sharedFormula: 'A1' });
     // One cell is a group of one: the cell holds the text and no other
     // reads it.
     const one = new Workbook().addWorksheet('S');
     one.fillFormula('A1', 'B1+1', [3]);
-    expect(one.getCell('A1').value).toEqual({ formula: 'B1+1', result: 3 });
+    expect(one.getCell('A1').value).toEqual({
+      formula: 'B1+1',
+      result: 3,
+      shareType: 'shared',
+      ref: 'A1',
+    });
   });
 
   it('writes nothing where a cell of the fill is refused', async () => {
@@ -68,17 +82,14 @@ describe('Worksheet', () => {
     const back = new Workbook();
     await back.xlsx.load(await wb.xlsx.writeBuffer());
     expect(back.getWorksheet('S')!.getCell('B1').value).toEqual(link);
-    // The same for the value that writes a group of its own.
-    ws.getCell('D1').value = 'kept';
+    // The same for a cell asking to read one.
+    ws.getCell('D1').value = { formula: 'XFD1' };
+    ws.getCell('E1').value = 'kept';
     expect(() => {
-      ws.getCell('D1').value = {
-        formula: 'XFD1',
-        shareType: 'shared',
-        ref: 'D1:E1',
-      };
+      ws.getCell('E1').value = { sharedFormula: 'D1' };
     }).toThrow(/would point off the sheet/);
-    expect(ws.getCell('D1').value).toBe('kept');
-    expect(ws.getCell('E1').value).toBeNull();
+    expect(ws.getCell('D1').value).toEqual({ formula: 'XFD1' });
+    expect(ws.getCell('E1').value).toBe('kept');
   });
 
   it('empties the cells an array formula fills that have no result', () => {

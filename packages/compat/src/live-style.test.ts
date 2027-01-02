@@ -110,7 +110,7 @@ describe('a cell’s format changed in place', () => {
     delete style.numFmt;
     Object.assign(style, { fill: undefined });
     expect(style).toEqual({ font: font(12) });
-    expect(cell.numFmt).toBeNull();
+    expect(cell.numFmt).toBeUndefined();
     // A name no format has is kept on the object, and not in the sheet.
     Object.assign(style, { foo: 1 });
     expect(cell.style).toBe(style);
@@ -213,7 +213,7 @@ describe.each(['row', 'column'])('a %s’s format changed in place', (kind) => {
     holder.font = font(10);
     holder.style.font!.bold = true;
     delete holder.style.font;
-    expect(fonts()).toEqual([bold, bold, null, null]);
+    expect(fonts()).toEqual([bold, bold, undefined, undefined]);
   });
 
   it('is refused on an object read before it changed elsewhere', () => {
@@ -229,6 +229,6 @@ describe.each(['row', 'column'])('a %s’s format changed in place', (kind) => {
     const { holder, fonts } = setUp();
     holder.style = { font: font(10) };
     holder.font!.bold = true;
-    expect(fonts()).toEqual([null, null, bold, bold]);
+    expect(fonts()).toEqual([undefined, undefined, bold, bold]);
   });
 });

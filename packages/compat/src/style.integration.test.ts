@@ -17,8 +17,9 @@ describe('a cell with no format of its own', () => {
   it('reads as nothing, as ExcelJS has it', () => {
     const cell = new Workbook().addWorksheet('S').getCell('A1');
     cell.value = 'x';
-    // ExcelJS gave `{}` for the style and null for every part.
-    expect(cell.style).toEqual({});
+    // ExcelJS gave `{}` for the style and nothing for every part, whether
+    // or not the cell came from a file (4.4.0 measured, 2027-01-02).
+    expect(cell.style).toStrictEqual({});
     expect([
       cell.font,
       cell.fill,
@@ -26,7 +27,7 @@ describe('a cell with no format of its own', () => {
       cell.numFmt,
       cell.alignment,
       cell.protection,
-    ]).toEqual([null, null, null, null, null, null]);
+    ]).toEqual(Array(6).fill(undefined));
   });
 });
 
@@ -127,7 +128,7 @@ describe('formatting a cell', () => {
     // four sides, so a border holding only those is nothing to ExcelJS.
     const ws = new Workbook().addWorksheet('S');
     ws.core.cell('A1').style = { border: { outline: true } };
-    expect(ws.getCell('A1').border).toBeNull();
+    expect(ws.getCell('A1').border).toBeUndefined();
     expect(ws.getCell('A1').style).toEqual({});
   });
 
@@ -283,7 +284,7 @@ describe('formatting a row or a column', () => {
         holder.border,
         holder.fill,
         holder.protection,
-      ]).toEqual([null, null, null, null, null, null]);
+      ]).toEqual(Array(6).fill(undefined));
       holder.style = null;
       expect(holder.style).toEqual({});
     }
@@ -302,6 +303,9 @@ describe('formatting a row or a column', () => {
   it('reads as nothing when the row or column has none', () => {
     const ws = new Workbook().addWorksheet('S');
     expect([ws.getRow(1).style, ws.getColumn(1).style]).toEqual([{}, {}]);
-    expect([ws.getRow(1).font, ws.getColumn(1).numFmt]).toEqual([null, null]);
+    expect([ws.getRow(1).font, ws.getColumn(1).numFmt]).toEqual([
+      undefined,
+      undefined,
+    ]);
   });
 });

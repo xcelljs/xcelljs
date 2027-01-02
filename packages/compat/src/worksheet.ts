@@ -3195,14 +3195,13 @@ export class Worksheet {
     return last === 0 ? undefined : new Column(this, last);
   }
 
-  /** @internal The outline level from which a row counts as collapsed. */
-  get rowOutline(): number {
-    return this.core.rowOutlineLevel;
-  }
-
-  /** @internal The outline level from which a column counts as collapsed. */
-  get columnOutline(): number {
-    return this.core.columnOutlineLevel;
+  /**
+   * @internal The outline level from which a row (column) counts as
+   * collapsed: what the sheet says, and 0 where it says none, which is
+   * where ExcelJS starts a sheet whatever its groups are.
+   */
+  saidOutline(axis: 'row' | 'column'): number {
+    return this.core.saidOutlineLevel(axis);
   }
 
   /** Every row's values as a sparse array, itself indexed by row number. */

@@ -233,7 +233,7 @@ describe('what a spliced column keeps', () => {
       width: undefined,
       hidden: true,
       outline: 0,
-      numFmt: null,
+      numFmt: undefined,
       key: undefined,
     });
     expect(read(ws, 3)).toEqual({
@@ -268,7 +268,7 @@ describe('what a spliced column keeps', () => {
     ws.getRow(2).font = { bold: true };
     ws.spliceColumns(3, 1, ['x1', 'x2', 'x3', 'x4']);
     const back = (await reread(wb)).getWorksheet('S')!;
-    expect(back.getColumn(3).numFmt).toBeNull();
+    expect(back.getColumn(3).numFmt).toBeUndefined();
     // ExcelJS writes a format of its own on every cell it splices, so
     // C2 came back with no font although row 2 is bold — one cell of a
     // bold row drawn plain. The cell has none of its own here, so the
@@ -482,7 +482,7 @@ describe('what the sheet remembers about its columns', () => {
     ws.getCell('C1').font = { bold: true };
     const back = (await reread(wb)).getWorksheet('S')!;
     expect(back.core.merges).toEqual(['C1:F1']);
-    expect(back.getCell('D1').font).toBeNull();
+    expect(back.getCell('D1').font).toBeUndefined();
   });
 
   it('forgets the key of a column pushed past the last one', () => {

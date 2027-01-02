@@ -2765,6 +2765,8 @@ const COPIED_RELATIONSHIPS = new Set([
 
 /** Excel's sheet name rules. Breaking them makes Excel repair the file (exceljs#2184). */
 export function validateSheetName(name: string): void {
+  if (typeof name !== 'string')
+    throw new WriteError(`a sheet name is text, not ${typeof name}`);
   if (name.length === 0 || name.trim().length === 0)
     throw new WriteError('sheet name is empty');
   if (name.length > 31)

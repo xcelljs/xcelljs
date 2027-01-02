@@ -151,7 +151,9 @@ function toCoreBox(note: CompatNoteObject): { box?: NoteBoxInput } {
         .join(',');
     }
   }
-  if (protection != null && !same(protection, PLAIN_BOX.protection)) {
+  // Written where it is asked for, the default said outright too: it is
+  // read back from the file, as ExcelJS reads it.
+  if (protection != null) {
     for (const name of ['locked', 'lockText'] as const) {
       const said = protection[name];
       if (said == null) continue;

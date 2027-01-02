@@ -149,6 +149,7 @@ describe('a note on a cell', () => {
     expect(ws.getCell('A1').note).toEqual({
       ...PLAIN_READ,
       texts: [{ text: 'from there', font: { bold: true } }],
+      protection: { locked: 'True', lockText: 'True' },
     });
   });
 
@@ -212,6 +213,7 @@ describe('a note on a cell', () => {
     expect(ws.getCell('A1').note).toEqual({
       ...PLAIN_READ,
       texts: [{ text: 'one run font', font: { italic: true } }],
+      protection: { locked: 'True', lockText: 'True' },
     });
   });
 

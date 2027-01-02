@@ -4146,7 +4146,11 @@ describe('changing a table', () => {
     // moves with it: it still reads B2's text, which from a row further
     // down is a row further down (`A2*2` → `A4*2`).
     expect(table.tableRef).toBe('A1:B4');
-    expect(ws.getCell('B2').value).toEqual({ formula: 'A2*2' });
+    expect(ws.getCell('B2').value).toEqual({
+      formula: 'A2*2',
+      shareType: 'shared',
+      ref: 'B2:B4',
+    });
     expect(ws.getCell('B3').value).toBe(9);
     expect(ws.getCell('B4').value).toEqual({
       sharedFormula: 'B2',
@@ -6028,8 +6032,8 @@ describe('a format given with a table column', () => {
       expect(sheet.getCell(a).font).toEqual({ italic: true });
     // The short row gave no value here, so ExcelJS leaves these alone.
     for (const a of ['B3', 'C3']) {
-      expect(sheet.getCell(a).font).toBeNull();
-      expect(sheet.getCell(a).numFmt).toBeNull();
+      expect(sheet.getCell(a).font).toBeUndefined();
+      expect(sheet.getCell(a).numFmt).toBeUndefined();
     }
     // And it reaches the file, not just the object.
     const part = await partOf(wb, 'xl/worksheets/sheet1.xml');
@@ -6079,8 +6083,8 @@ describe('a format given with a table column', () => {
     });
     expect(sheet.getCell('A2').font).toEqual({ bold: true });
     expect(sheet.getCell('A2').numFmt).toBe('0%');
-    expect(sheet.getCell('B1').font).toBeNull();
-    expect(sheet.getCell('B2').font).toBeNull();
+    expect(sheet.getCell('B1').font).toBeUndefined();
+    expect(sheet.getCell('B2').font).toBeUndefined();
   });
 
   it('is undone whole when the table is refused', () => {

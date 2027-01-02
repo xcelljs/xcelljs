@@ -419,7 +419,7 @@ describe('unmerging', () => {
     ws.mergeCells('A1:B1');
     ws.unMergeCells('A1');
     expect(ws.getCell('A1').font).toEqual({ bold: true });
-    expect(ws.getCell('B1').font).toBeNull();
+    expect(ws.getCell('B1').font).toBeUndefined();
 
     const other = new Workbook().addWorksheet('S');
     other.getRow(1).font = { bold: true };
@@ -436,7 +436,7 @@ describe('unmerging', () => {
     ws.mergeCellsWithoutStyle('A1:B1');
     ws.unMergeCells('A1');
     // ExcelJS gave `undefined`: unmerging resets the cell either way.
-    expect(ws.getCell('B1').font).toBeNull();
+    expect(ws.getCell('B1').font).toBeUndefined();
   });
 
   it('leaves the merge in place when a covered cell cannot be reset', async () => {
@@ -481,7 +481,7 @@ describe('unmerging', () => {
       expect([...ws.core.merges].sort()).toEqual(['A2:C2', 'D1:E1']);
       ws.getCell('D1').font = { italic: true };
       expect(ws.getCell('E1').font).toEqual(
-        how === 'mergeCells' ? { italic: true } : null,
+        how === 'mergeCells' ? { italic: true } : undefined,
       );
       const back = (await reread(wb)).getWorksheet('S')!;
       expect([...back.core.merges].sort()).toEqual(['A2:C2', 'D1:E1']);

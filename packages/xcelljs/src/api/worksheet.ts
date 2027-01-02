@@ -546,6 +546,11 @@ export class Worksheet {
     this.part.declareOutlineLevel('row', level);
   }
 
+  /** @internal The depth said outright, 0 where none is; see {@link rowOutlineLevel}. */
+  saidOutlineLevel(axis: 'row' | 'column'): number {
+    return this.part.saidOutlineLevel(axis);
+  }
+
   /** How deep the sheet's column groups go; see {@link rowOutlineLevel}. */
   get columnOutlineLevel(): number {
     return this.part.outlineLevel('column');

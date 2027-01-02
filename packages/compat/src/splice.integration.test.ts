@@ -261,7 +261,7 @@ describe('when a write is turned down', () => {
       ws.spliceRows(1, 2, ['written'], ['new header'], ['added']),
     ).toThrow();
     ws.getCell('C1').value = 0.25;
-    expect(ws.getCell('C1').numFmt).toBeNull();
+    expect(ws.getCell('C1').numFmt).toBeUndefined();
     const back = (await reread(wb)).getWorksheet('S')!;
     expect([1, 2, 3, 4, 5].map((r) => back.getCell(r, 1).value)).toEqual([
       'r1',
@@ -380,7 +380,7 @@ describe('what the sheet remembers about its rows', () => {
     ws.getColumn(2).numFmt = '0.00%';
     ws.spliceRows(2, 0, ['a']);
     ws.getCell('B6').value = 0.25;
-    expect(ws.getCell('B6').numFmt).toBeNull();
+    expect(ws.getCell('B6').numFmt).toBeUndefined();
     expect(ws.getCell('B6').font).toEqual({ bold: true });
   });
 
@@ -664,7 +664,7 @@ describe('the merged blocks a splice does not touch', () => {
     ws.getCell('A2').font = { bold: true };
     const back = (await reread(wb)).getWorksheet('S')!;
     expect(back.core.merges).toEqual(['A2:B5']);
-    expect(back.getCell('B2').font).toBeNull();
+    expect(back.getCell('B2').font).toBeUndefined();
   });
 });
 
@@ -680,8 +680,8 @@ describe('the formats of a row a splice writes', () => {
     // ExcelJS 4.4.0 gives `undefined` for both (measured 2026-11-26); a
     // plain `row.values =` keeps the row's own format there and here.
     expect(back.getCell('A2').value).toBe('new');
-    expect(back.getCell('A2').font).toBeNull();
-    expect(back.getRow(2).font).toBeNull();
+    expect(back.getCell('A2').font).toBeUndefined();
+    expect(back.getRow(2).font).toBeUndefined();
   });
 
   it('still take their column’s, as they do in ExcelJS', async () => {
@@ -776,7 +776,7 @@ describe('putting one row in', () => {
     // A new row takes no formatting, which is ExcelJS's own default.
     ws.getRow(1).font = { bold: true };
     ws.insertRow(2, ['a'], 'n');
-    expect(ws.getCell('A2').font).toBeNull();
+    expect(ws.getCell('A2').font).toBeUndefined();
   });
 });
 
@@ -804,7 +804,13 @@ describe('the row style of a row put in', () => {
     const ws = styled();
     const row = ws.insertRow(2, ['a', 'b', 'c', 'd', 'e'], 'i');
     expect([row.height, row.font]).toEqual([21, bold]);
-    expect(fonts(ws, 2)).toEqual([bold, { italic: true }, null, bold, null]);
+    expect(fonts(ws, 2)).toEqual([
+      bold,
+      { italic: true },
+      undefined,
+      bold,
+      undefined,
+    ]);
     // The copy is the new row's own.
     ws.getCell('A2').font = { size: 5 };
     expect(ws.getCell('A1').font).toEqual(bold);
@@ -823,8 +829,8 @@ describe('the row style of a row put in', () => {
   it('takes it from the row below', () => {
     const ws = styled();
     const row = ws.insertRow(2, ['a', 'b'], 'o');
-    expect([row.height, row.font]).toEqual([50, null]);
-    expect(fonts(ws, 2).slice(0, 2)).toEqual([{ size: 8 }, null]);
+    expect([row.height, row.font]).toEqual([50, undefined]);
+    expect(fonts(ws, 2).slice(0, 2)).toEqual([{ size: 8 }, undefined]);
   });
 
   it('gives each of several rows the one above, or its own one below', () => {

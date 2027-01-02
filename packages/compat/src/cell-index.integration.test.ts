@@ -227,11 +227,7 @@ describe('what a sheet keeps about its cells', () => {
     ]) {
       const ws = sheet();
       ws.addRow([1, 2, 3]);
-      ws.getCell('A2').value = {
-        formula: 'C1',
-        shareType: 'shared',
-        ref: 'A2:A5',
-      };
+      ws.fillFormula('A2:A5', 'C1');
       write(ws);
       expect(ws.rowCount).toBe(5);
       expect(ws.addRow([123]).number).toBe(6);

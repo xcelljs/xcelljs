@@ -734,11 +734,9 @@ describe('README: Shared Formula', () => {
       sharedFormula: 'A2',
       result: 10,
     });
-    // ExcelJS writes the master alone and leaves the cells its `ref`
-    // names empty (4.4.0 measured, 2026-12-11); compat writes the group
-    // the `ref` names, so A3 and B3 read the master too.
-    expect(worksheet.getCell('B3').value).toEqual({ sharedFormula: 'A2' });
-    expect(worksheet.getCell('B3').formula).toBe('B2');
+    // The master is written alone, and the other cells its `ref` names
+    // stay as they were (4.4.0 measured, 2026-12-11).
+    expect(worksheet.getCell('B3').value).toBeNull();
   });
 
   it('runs the fill as written, with a list and with a function', async () => {
@@ -751,6 +749,8 @@ describe('README: Shared Formula', () => {
     expect(worksheet.getCell('A2').value).toEqual({
       formula: 'A1+1',
       result: 2,
+      shareType: 'shared',
+      ref: 'A2:A10',
     });
     expect(worksheet.getCell('A10').value).toEqual({
       sharedFormula: 'A2',
@@ -783,7 +783,12 @@ describe('README: Shared Formula', () => {
     const back = new ExcelJS.Workbook();
     await back.xlsx.load(bytes);
     const read = back.getWorksheet('S')!;
-    expect(read.getCell('B1').value).toEqual({ formula: 'A1*2', result: 2 });
+    expect(read.getCell('B1').value).toEqual({
+      formula: 'A1*2',
+      result: 2,
+      shareType: 'shared',
+      ref: 'B1:B3',
+    });
     expect(read.getCell('B3').value).toEqual({
       sharedFormula: 'B1',
       result: 6,

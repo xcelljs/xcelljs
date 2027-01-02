@@ -1,6 +1,6 @@
 import type { CellValue, ErrorCode, FormulaValue } from '@xcelljs/core';
 
-import { XcellError, fromJsDate, toJsDate } from '@xcelljs/core';
+import { XcellError, fromJsDate, parseRange, toJsDate } from '@xcelljs/core';
 
 import { type CompatFont, fromCoreFont, toCoreFont } from './font';
 
@@ -199,23 +199,6 @@ export function unwritten(value: unknown): XcellError {
  * cell's group, which the sheet does, so it never reaches
  * {@link toCoreValue}.
  */
-/**
- * Whether this is the value that writes a formula and says which cells
- * read it (`{formula, shareType: 'shared', ref}`). The group is the
- * sheet's to write, so it never reaches {@link toCoreValue}.
- */
-export function isSharedMasterValue(
-  value: CompatCellValue,
-): value is CompatFormulaValue & { ref: string } {
-  return (
-    typeof value === 'object' &&
-    value !== null &&
-    'formula' in value &&
-    value.shareType === 'shared' &&
-    value.ref !== undefined
-  );
-}
-
 export function isSharedFormulaValue(
   value: CompatCellValue,
 ): value is CompatSharedFormulaValue {
@@ -228,10 +211,10 @@ export function isSharedFormulaValue(
 }
 
 /**
- * The range an ExcelJS formula value fills, for the one kind compat can
- * write. A `'shared'` group needs the `si` number the core keys it by,
- * which ExcelJS does not carry, so writing one is refused rather than
- * quietly written as a formula of its own.
+ * The range an ExcelJS formula value fills: an array formula's. A
+ * `'shared'` one writes its own cell and no other, as ExcelJS does (4.4.0
+ * measured, 2027-01-02) — the cells of its `ref` read it once they say so
+ * themselves (`{sharedFormula}`), and until then hold what they held.
  */
 function toArray(
   value: CompatFormulaValue,
@@ -239,6 +222,11 @@ function toArray(
   // A `ref` alone says nothing: ExcelJS writes a formula of its own, and
   // the cells of the range stay as they were (4.4.0 measured, 2027-01-02).
   if (value.shareType === undefined) return undefined;
+  if (value.shareType === 'shared') {
+    if (value.ref !== undefined && !parseRange(value.ref))
+      throw new XcellError(`invalid range: ${value.ref}`);
+    return undefined;
+  }
   if (value.shareType !== 'array')
     throw new XcellError(
       `a formula's \`shareType\` is 'array' or 'shared', not ${JSON.stringify(value.shareType)}`,
@@ -271,7 +259,9 @@ export function fromCoreValue(
     formula: value.formula,
     ...tail,
     ...(value.array === undefined
-      ? {}
+      ? value.shared?.ref === undefined
+        ? {}
+        : { ref: value.shared.ref, shareType: 'shared' as const }
       : { ref: value.array.ref, shareType: 'array' as const }),
   };
 }

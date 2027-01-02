@@ -832,6 +832,9 @@ describe('validateSheetName', () => {
   it('rejects empty and blank names', () => {
     expect(() => validateSheetName('')).toThrow('sheet name is empty');
     expect(() => validateSheetName('   ')).toThrow('sheet name is empty');
+    expect(() => validateSheetName(0 as never)).toThrow(
+      'a sheet name is text, not number',
+    );
   });
 
   it('rejects names longer than 31 characters', () => {

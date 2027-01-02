@@ -903,7 +903,10 @@ export class WorksheetPart {
     const newArray = checkCell(row, col, value);
     // An absent cell is guarded too: an array formula's range may not have its
     // member cells written yet.
-    this.checkFormulaEdit(row, col, existing);
+    // A group's anchor written back with another result: the cells that
+    // share its formula read it just as before.
+    if (existing === undefined || !sameAnchor(existing.value, value))
+      this.checkFormulaEdit(row, col, existing);
     // As with a totals cell: a header cell comes to hold a column's name,
     // or to let go of it, only in a step that writes the part with it.
     if (!fromTable) this.checkHeaderEdit(row, col, value);
@@ -3163,6 +3166,14 @@ export class WorksheetPart {
     return this.deepestOutline(axis);
   }
 
+  /**
+   * The outline depth the sheet's own `<sheetFormatPr>` says, read from the
+   * file or set; 0 where it says none, however deep the groups go.
+   */
+  saidOutlineLevel(axis: 'row' | 'column'): number {
+    return Number(this.sheetFormatAttribute(outlineLevelAttribute(axis)) ?? 0);
+  }
+
   /** The deepest group (outline) level any row or column is in; 0 when none is grouped. */
   private deepestOutline(axis: 'row' | 'column'): number {
     const groups =
@@ -3765,6 +3776,18 @@ type RankedEdit = [rank: number, edit: Edit];
 
 function rank(local: string): number {
   return WORKSHEET_ORDER.indexOf(local);
+}
+
+/** Whether both are the anchor of one shared formula group, results aside. */
+function sameAnchor(a: CellValue, b: CellValue): boolean {
+  return (
+    a.kind === 'formula' &&
+    b.kind === 'formula' &&
+    a.shared?.ref !== undefined &&
+    a.shared.index === b.shared?.index &&
+    a.shared.ref === b.shared.ref &&
+    a.formula === b.formula
+  );
 }
 
 /**

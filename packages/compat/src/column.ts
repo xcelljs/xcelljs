@@ -127,7 +127,7 @@ export class Column {
 
   private held: LiveStyle | undefined;
 
-  get numFmt(): string | null {
+  get numFmt(): string | undefined {
     return numFmtOf(this.shown, this.sheet.defaultStyle);
   }
 
@@ -135,7 +135,7 @@ export class Column {
     this.put('numFmt', numFmt);
   }
 
-  get font(): CompatFont | null {
+  get font(): CompatFont | undefined {
     return this.live.part('font');
   }
 
@@ -143,7 +143,7 @@ export class Column {
     this.put('font', font);
   }
 
-  get alignment(): CompatAlignment | null {
+  get alignment(): CompatAlignment | undefined {
     return this.live.part('alignment');
   }
 
@@ -151,7 +151,7 @@ export class Column {
     this.put('alignment', alignment);
   }
 
-  get border(): CompatBorders | null {
+  get border(): CompatBorders | undefined {
     return this.live.part('border');
   }
 
@@ -159,7 +159,7 @@ export class Column {
     this.put('border', border);
   }
 
-  get fill(): CompatFillLike | null {
+  get fill(): CompatFillLike | undefined {
     return this.live.part('fill');
   }
 
@@ -167,7 +167,7 @@ export class Column {
     this.put('fill', fill);
   }
 
-  get protection(): CompatProtection | null {
+  get protection(): CompatProtection | undefined {
     return this.live.part('protection');
   }
 
@@ -300,7 +300,7 @@ export class Column {
    */
   get collapsed(): boolean {
     const level = this.outlineLevel;
-    return level > 0 && level >= this.sheet.columnOutline;
+    return level > 0 && level >= this.sheet.saidOutline('column');
   }
 
   /**

@@ -104,7 +104,35 @@ describe('Cell', () => {
     const ws = wb.addWorksheet('S');
     ws.core.cell('A1').value = { kind: 'formula', formula: 'B1+1' };
     ws.core.shareFormula('A1', 'A2', [7]);
-    expect(ws.getCell('A1').value).toEqual({ formula: 'B1+1' });
+    expect(ws.getCell('A1').value).toEqual({
+      formula: 'B1+1',
+      shareType: 'shared',
+      ref: 'A1:A2',
+    });
+    // Put in another cell it is a formula of that cell's own, and said
+    // again where it stands it only brings a new result.
+    ws.getCell('D9').value = ws.getCell('A1').value;
+    expect(ws.getCell('D9').value).toEqual({ formula: 'B1+1' });
+    expect(ws.getCell('D10').value).toBeNull();
+    ws.getCell('A1').value = { formula: 'B1+1', result: 6 };
+    expect(ws.getCell('A1').value).toEqual({
+      formula: 'B1+1',
+      result: 6,
+      shareType: 'shared',
+      ref: 'A1:A2',
+    });
+    ws.getCell('A1').value = ws.getCell('D9').value;
+    expect(ws.getCell('A1').result).toBeUndefined();
+    expect(ws.getCell('A2').formula).toBe('B2+1');
+    // Anything else would take the formula from under the others.
+    for (const other of [
+      1,
+      { formula: 'B1+2' },
+      { formula: 'B1+1', shareType: 'array' as const, ref: 'A1' },
+    ])
+      expect(() => {
+        ws.getCell('A1').value = other;
+      }).toThrow(/is the anchor of a shared formula/);
     expect(ws.getCell('A2').value).toEqual({
       sharedFormula: 'A1',
       result: 7,

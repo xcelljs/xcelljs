@@ -1,5 +1,5 @@
 import type { ExcelDate } from '../model/date';
-import type { CellValue } from '../model/value';
+import type { CellValue, FormulaValue } from '../model/value';
 import type { DecodeContext, SheetContext } from './worksheet';
 
 import { describe, expect, it } from 'vitest';
@@ -672,6 +672,18 @@ describe('worksheet edits', () => {
     expect(() => part.deleteCell(1, 1)).toThrow(message);
     // Restyling with the same value is allowed.
     part.setCell(1, 1, part.cell(1, 1)!.value, 2);
+    // So is saying what the formula last came to, and no more than that.
+    const anchor = part.cell(1, 1)!.value as FormulaValue;
+    const result = { kind: 'number', value: 7 } as const;
+    part.setCell(1, 1, { ...anchor, result });
+    expect(part.cell(1, 1)!.value).toEqual({ ...anchor, result });
+    for (const other of [
+      { ...anchor, formula: 'C1' },
+      { ...anchor, shared: { index: 1, ref: 'A1:A2' } },
+      { ...anchor, shared: { index: 0, ref: 'A1:A3' } },
+      { kind: 'formula', formula: 'B1' } as const,
+    ])
+      expect(() => part.setCell(1, 1, other)).toThrow(message);
     // Members can be overwritten.
     part.setCell(2, 1, { kind: 'number', value: 9 });
     expect(part.cell(2, 1)!.value).toEqual({ kind: 'number', value: 9 });

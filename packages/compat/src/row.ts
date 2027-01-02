@@ -187,7 +187,7 @@ export class Row {
 
   private held: LiveStyle | undefined;
 
-  get numFmt(): string | null {
+  get numFmt(): string | undefined {
     return numFmtOf(this.shown, this.sheet.defaultStyle);
   }
 
@@ -195,7 +195,7 @@ export class Row {
     this.putPart('numFmt', numFmt);
   }
 
-  get font(): CompatFont | null {
+  get font(): CompatFont | undefined {
     return this.live.part('font');
   }
 
@@ -203,7 +203,7 @@ export class Row {
     this.putPart('font', font);
   }
 
-  get alignment(): CompatAlignment | null {
+  get alignment(): CompatAlignment | undefined {
     return this.live.part('alignment');
   }
 
@@ -211,7 +211,7 @@ export class Row {
     this.putPart('alignment', alignment);
   }
 
-  get border(): CompatBorders | null {
+  get border(): CompatBorders | undefined {
     return this.live.part('border');
   }
 
@@ -219,7 +219,7 @@ export class Row {
     this.putPart('border', border);
   }
 
-  get fill(): CompatFillLike | null {
+  get fill(): CompatFillLike | undefined {
     return this.live.part('fill');
   }
 
@@ -227,7 +227,7 @@ export class Row {
     this.putPart('fill', fill);
   }
 
-  get protection(): CompatProtection | null {
+  get protection(): CompatProtection | undefined {
     return this.live.part('protection');
   }
 
@@ -470,7 +470,7 @@ export class Row {
 
   get collapsed(): boolean {
     const level = this.outlineLevel;
-    return level > 0 && level >= this.sheet.rowOutline;
+    return level > 0 && level >= this.sheet.saidOutline('row');
   }
 
   get height(): number | undefined {

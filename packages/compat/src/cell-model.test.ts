@@ -235,7 +235,7 @@ describe('a cell’s model', () => {
     // The style goes back to the workbook's own, as ExcelJS's setter
     // does; the note stays, as ExcelJS's setter leaves it (4.4.0
     // measured, 2026-12-07).
-    expect(cell.font).toBeNull();
+    expect(cell.font).toBeUndefined();
     expect(cell.note).toBe('kept');
   });
 
@@ -434,7 +434,7 @@ describe('a cell’s model', () => {
     cell.font = { bold: true };
     // Everything but the format says the same, so the format decides.
     cell.model = { address: 'A1', type: 2, value: 1, style: {} };
-    expect(cell.font).toBeNull();
+    expect(cell.font).toBeUndefined();
   });
 
   it('takes a whole model with a note and no style', () => {
@@ -450,7 +450,7 @@ describe('a cell’s model', () => {
     } as never;
     expect(cell.value).toEqual({ text: 't', hyperlink: 'https://e.com' });
     expect(cell.note).toBe('hi');
-    expect(cell.font).toBeNull();
+    expect(cell.font).toBeUndefined();
     // Two models that differ deep inside are not the same model.
     cell.model = {
       address: 'A1',

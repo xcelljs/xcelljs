@@ -35,7 +35,7 @@ describe('a format put on a row or a column as a whole', () => {
       put(ws);
       const back = (await reread(wb)).getWorksheet('S')!;
       expect(back.getCell('A1').border).toEqual({ top: { style: 'thin' } });
-      expect(back.getCell('A1').font).toBeNull();
+      expect(back.getCell('A1').font).toBeUndefined();
     }
   });
 
@@ -99,9 +99,9 @@ describe('a cell under both a row format and a column format', () => {
     ws.getRow(1).numFmt = 'General';
     ws.getRow(1).font = { bold: true };
     ws.getCell('A1').value = 0.25;
-    expect(ws.getCell('A1').numFmt).toBeNull();
+    expect(ws.getCell('A1').numFmt).toBeUndefined();
     const back = (await reread(wb)).getWorksheet('S')!;
-    expect(back.getCell('A1').numFmt).toBeNull();
+    expect(back.getCell('A1').numFmt).toBeUndefined();
     expect(back.getCell('A1').font).toEqual({ bold: true });
     // Read back from a file, `General` is no longer a part the row names —
     // the file cannot say it — so a new cell takes the column's again,
@@ -115,7 +115,7 @@ describe('a cell under both a row format and a column format', () => {
     ws.getColumn(1).numFmt = '0.00%';
     ws.getRow(1).style = { numFmt: 'General', font: { bold: true } };
     ws.getCell('A1').value = 0.25;
-    expect(ws.getCell('A1').numFmt).toBeNull();
+    expect(ws.getCell('A1').numFmt).toBeUndefined();
     const other = new Workbook().addWorksheet('S');
     other.getColumn(1).numFmt = '0.00%';
     other.getRow(1).style = { font: { bold: true } };

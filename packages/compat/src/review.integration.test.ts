@@ -46,13 +46,16 @@ describe('an array formula', () => {
       };
     }).toThrow(/`shareType` is 'array' or 'shared'/);
     expect(ws.getCell('A1').value).toBeNull();
-    // A shared one writes the group the `ref` names.
+    // A shared one writes its own cell: those of the `ref` say for
+    // themselves that they read it (ExcelJS 4.4.0 measured, 2027-01-02).
+    ws.getCell('A2').value = 5;
     ws.getCell('A1').value = {
       formula: 'B1',
       shareType: 'shared',
       ref: 'A1:A2',
     };
-    expect(ws.getCell('A2').value).toEqual({ sharedFormula: 'A1' });
+    expect(ws.getCell('A2').value).toBe(5);
+    ws.getCell('A2').value = { sharedFormula: 'A1' };
     expect(ws.getCell('A2').formula).toBe('B2');
   });
 });
@@ -64,7 +67,12 @@ describe('a `ref` with no `shareType`', () => {
     const ws = new Workbook().addWorksheet('S');
     ws.getCell('A1').value = { formula: 'B1', ref: 'A1:A3', result: 1 };
     ws.getCell('A2').value = { sharedFormula: 'A1' };
-    expect(ws.getCell('A1').value).toEqual({ formula: 'B1', result: 1 });
+    expect(ws.getCell('A1').value).toEqual({
+      formula: 'B1',
+      result: 1,
+      shareType: 'shared',
+      ref: 'A1:A2',
+    });
     expect(ws.getCell('A2').formula).toBe('B2');
     expect(ws.getCell('A3').value).toBeNull();
   });
@@ -307,7 +315,7 @@ describe('defining the columns again', () => {
       back.getColumn(1).outlineLevel,
       back.getColumn(2).width,
       back.getColumn(1).numFmt,
-    ]).toEqual([false, 0, undefined, null]);
+    ]).toEqual([false, 0, undefined, undefined]);
     expect(back.getCell('A1').value).toBe('A');
   });
 });

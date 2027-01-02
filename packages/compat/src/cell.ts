@@ -14,7 +14,6 @@ import type {
 import type { CompatDataValidation } from './validation';
 import type {
   CompatCellValue,
-  CompatFormulaValue,
   CompatRichTextValue,
   CompatSharedFormulaValue,
 } from './value';
@@ -39,7 +38,6 @@ import {
   fromCoreValue,
   isHyperlinkValue,
   isSharedFormulaValue,
-  isSharedMasterValue,
   toCoreValue,
 } from './value';
 import { FormulaType, ValueType } from './value-type';
@@ -297,10 +295,7 @@ export class Cell {
   /** Writes a value to this cell, which no merge covers. */
   private putValue(value: CompatCellValue): void {
     this.sheet.stillHere(this.core.row);
-    // The two values that write a shared formula group reach further
-    // than this cell — the anchor's `ref` grows, the cells a `ref` names
-    // are written — so they are written together or not at all.
-    if (isSharedFormulaValue(value) || isSharedMasterValue(value)) {
+    if (isSharedFormulaValue(value)) {
       this.writeShared(value);
       return;
     }
@@ -323,7 +318,20 @@ export class Cell {
     const owned = this.core.hasOwnStyle;
     const before = this.core.value;
     try {
-      this.core.value = core;
+      // The formula other cells read from here, said again: they go on
+      // reading it, and only what it last came to is new.
+      if (
+        before.kind === 'formula' &&
+        before.shared?.ref !== undefined &&
+        core.kind === 'formula' &&
+        core.array === undefined &&
+        core.formula === before.formula
+      ) {
+        const { result: _was, ...rest } = before;
+        this.core.putAsRead(
+          core.result === undefined ? rest : { ...rest, result: core.result },
+        );
+      } else this.core.value = core;
       if (link !== undefined) this.core.hyperlink = link;
       // Only a link the cell itself carries: one on a range holding the
       // cell is not this cell's to take off, and writing a value into a
@@ -347,41 +355,23 @@ export class Cell {
   }
 
   /**
-   * Writes one of the two values that make a shared formula group: the
-   * cell reads another's formula (`{sharedFormula}`), or holds a formula
-   * and says which cells read it (`{formula, shareType: 'shared', ref}`).
-   * Either can reach cells of its own, so every cell it could touch goes
-   * back where any part of it is refused.
+   * Lets the cell read another's formula (`{sharedFormula}`). The cell
+   * holding it learns which cells read it, so both go back as they were
+   * where the value is refused.
    */
-  private writeShared(
-    value: CompatSharedFormulaValue | (CompatFormulaValue & { ref: string }),
-  ): void {
+  private writeShared(value: CompatSharedFormulaValue): void {
     const owned = this.core.hasOwnStyle;
-    const reach: [number, number][] = [[this.core.row, this.core.col]];
-    if (isSharedFormulaValue(value)) {
-      const anchor = this.sheet.getCell(value.sharedFormula);
-      reach.push([anchor.row, anchor.col]);
-    } else {
-      const box = parseRange(value.ref);
-      if (!box) throw new XcellError(`invalid range: ${value.ref}`);
-      for (let row = box.top; row <= box.bottom; row++)
-        for (let col = box.left; col <= box.right; col++)
-          reach.push([row, col]);
-    }
-    const before = this.sheet.snapshotCells(reach, true);
+    const { row, col } = this.core;
+    const anchor = this.sheet.getCell(value.sharedFormula);
+    const before = this.sheet.snapshotCells(
+      [
+        [row, col],
+        [anchor.row, anchor.col],
+      ],
+      true,
+    );
     try {
-      if (isSharedFormulaValue(value))
-        this.sheet.shareFormula(
-          value.sharedFormula,
-          this.core.row,
-          this.core.col,
-          value.result,
-        );
-      else {
-        const { ref, shareType: _shared, ...own } = value;
-        this.core.value = toCoreValue(own);
-        this.sheet.core.shareFormula(this.address, ref);
-      }
+      this.sheet.shareFormula(value.sharedFormula, row, col, value.result);
       // A link the cell carried is not this value's, as for any other
       // value written here.
       if (this.core.hasOwnHyperlink) this.core.hyperlink = undefined;
@@ -390,9 +380,7 @@ export class Cell {
       throw error;
     }
     this.own(owned);
-    // Every cell the group was written over, not only this one: what the
-    // sheet keeps of where its cells are would go on without the others.
-    for (const [row, col] of reach) this.sheet.cellWritten(row, col, false);
+    this.sheet.cellWritten(row, col, false);
   }
 
   /**
@@ -626,7 +614,7 @@ export class Cell {
 
   private held: LiveStyle | undefined;
 
-  get numFmt(): string | null {
+  get numFmt(): string | undefined {
     return numFmtOf(this.shown, this.sheet.defaultStyle);
   }
 
@@ -634,7 +622,7 @@ export class Cell {
     this.put('numFmt', numFmt);
   }
 
-  get font(): CompatFont | null {
+  get font(): CompatFont | undefined {
     return this.live.part('font');
   }
 
@@ -642,7 +630,7 @@ export class Cell {
     this.put('font', font);
   }
 
-  get alignment(): CompatAlignment | null {
+  get alignment(): CompatAlignment | undefined {
     return this.live.part('alignment');
   }
 
@@ -650,7 +638,7 @@ export class Cell {
     this.put('alignment', alignment);
   }
 
-  get border(): CompatBorders | null {
+  get border(): CompatBorders | undefined {
     return this.live.part('border');
   }
 
@@ -658,7 +646,7 @@ export class Cell {
     this.put('border', border);
   }
 
-  get fill(): CompatFillLike | null {
+  get fill(): CompatFillLike | undefined {
     return this.live.part('fill');
   }
 
@@ -666,7 +654,7 @@ export class Cell {
     this.put('fill', fill);
   }
 
-  get protection(): CompatProtection | null {
+  get protection(): CompatProtection | undefined {
     return this.live.part('protection');
   }
 

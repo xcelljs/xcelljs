@@ -141,7 +141,7 @@ describe('a cell’s model, through a file', () => {
       };
     }).toThrow(/VML drawing/);
     expect(cell.value).toBe(1);
-    expect(cell.font).toBeNull();
+    expect(cell.font).toBeUndefined();
   });
 
   it('will not take a link off one cell of a range', async () => {

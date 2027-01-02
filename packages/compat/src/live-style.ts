@@ -43,12 +43,12 @@ export interface StyleHome {
   assign(name: PartName, value: CompatStyle[PartName] | undefined): void;
 }
 
-/** How each part is read, `null` where the format has none of its own. */
+/** How each part is read, `undefined` where the format has none of its own. */
 const READ: {
   readonly [N in PartName]: (
     style: CellStyle,
     fallback: CellStyle,
-  ) => Part<N> | null;
+  ) => Part<N> | undefined;
 } = {
   numFmt: numFmtOf,
   font: fontOf,
@@ -132,14 +132,14 @@ export class LiveStyle {
   }
 
   /** One part, the same object each time for as long as it stands. */
-  part<N extends ObjectPart>(name: N): Part<N> | null {
+  part<N extends ObjectPart>(name: N): Part<N> | undefined {
     return this.read(name, this.home.shown());
   }
 
   private read<N extends ObjectPart>(
     name: N,
     shown: CellStyle,
-  ): Part<N> | null {
+  ): Part<N> | undefined {
     const { home } = this;
     const moves = home.moves();
     if (moves !== this.moves) {
@@ -150,7 +150,7 @@ export class LiveStyle {
     const held = this.parts[name] as Live<Part<N>> | undefined;
     if (held?.stands(mark)) return held.value;
     const plain = READ[name](shown, home.fallback());
-    if (plain === null) return null;
+    if (plain === undefined) return undefined;
     const live = new Live<Part<N>>(
       plain,
       {
@@ -236,7 +236,7 @@ export class LiveStyle {
       name === 'numFmt'
         ? numFmtOf(shown, this.home.fallback())
         : this.read(name, shown);
-    if (value === null) delete plain[name];
+    if (value === undefined) delete plain[name];
     else (plain as Record<string, unknown>)[name] = value;
   }
 }

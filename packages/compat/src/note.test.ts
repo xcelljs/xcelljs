@@ -66,12 +66,14 @@ describe('the note compat gives the core', () => {
   it('takes the box ExcelJS reads back, which asks for nothing', () => {
     // `b.note = a.note` is the common way to copy one, and what a note read
     // out of a file carries is this box. It says what Excel does anyway.
+    // That it is locked is written all the same, which is how it is read back.
     expect(toCoreNote({ texts: [{ text: 'x' }], ...PLAIN_BOX })).toEqual({
       text: [{ text: 'x' }],
+      box: { locked: true, lockText: true },
     });
     expect(
       toCoreNote({ texts: [{ text: 'x' }], protection: { locked: 'True' } }),
-    ).toEqual({ text: [{ text: 'x' }] });
+    ).toEqual({ text: [{ text: 'x' }], box: { locked: true } });
   });
 
   it('draws the box ExcelJS asks for', () => {

@@ -176,9 +176,9 @@ a formula with a parenthesis, a bracket or a quote left open.
 ### Cells and styles
 
 - **`cell.font` and the others say what the cell itself was given.** A part that is
-  the workbook's default reads as `null`, whether or not the cell comes from a file.
-- **The first cell of a shared formula reads as `{ formula }`**, without the `ref` and
-  `shareType` ExcelJS adds. Writing that value into another cell changes that cell alone.
+  the workbook's default reads as `undefined`, whether or not the cell comes from a file.
+- **The first cell of a shared formula cannot be given another formula or a value** while
+  other cells read it. ExcelJS takes the write and then fails to save the workbook.
 - **A conditional format over whole columns reads as the cells they hold**: `A:A` is
   `A1:A1048576`.
 - **`row.font = …` reaches the cells the row has; `row.style = …` only those made
