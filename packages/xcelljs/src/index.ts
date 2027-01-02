@@ -80,6 +80,7 @@ export type {
   CfExtensionColor,
   CfExtensionRule,
   CfRule,
+  ExtendedBar,
   ExtendedRule,
   ImageInfo,
   ImageType,

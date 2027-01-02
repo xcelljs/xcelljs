@@ -96,35 +96,35 @@ addresses, not objects.
 
 ## What works
 
-| Area                   | State                                                                                                                                     |
-| ---------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
-| Files                  | `xlsx.readFile`, `writeFile`, `load`, `read`, `write` and `writeBuffer`                                                                   |
-| Workbooks              | Properties, calculation properties, views, defined names, `eachSheet`, renaming and removing sheets; `model` can be read                  |
-| Worksheets             | Properties, views, page setup, headers and footers, page breaks, protection, autofilter; `model` can be read, and assigned to a new sheet |
-| Rows and columns       | Values, sizes, hiding, grouping, `eachRow`, `eachCell`, `spliceRows`, `spliceColumns`, `insertRow(s)`, `duplicateRow`, `row.splice`       |
-| Cells                  | Every value type, styles, merges, notes with their boxes, hyperlinks, names, data validation, shared and array formulas                   |
-| Tables                 | Adding, reading, renaming and removing; rows and columns; totals and header rows; filter buttons; styles                                  |
-| Conditional formatting | Adding, reading and removing, the Excel 2010 rules (`x14`) too                                                                            |
-| Pictures               | Over cells, behind the cells, with hyperlinks                                                                                             |
-| CSV                    | `readFile`, `writeFile`, `read`, `write`, `writeBuffer` with `map`, `dateFormats`, `dateFormat`, `parserOptions` and `formatterOptions`   |
-| Streaming              | `stream.xlsx.WorkbookWriter` and `stream.xlsx.WorkbookReader`                                                                             |
+| Area                   | State                                                                                                                                             |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Files                  | `xlsx.readFile`, `writeFile`, `load`, `read`, `write` and `writeBuffer`                                                                           |
+| Workbooks              | Properties, calculation properties, views, defined names, `eachSheet`, renaming, removing and ordering sheets (`ws.orderNo`); `model` can be read |
+| Worksheets             | Properties, views, page setup, headers and footers, page breaks, protection, autofilter; `model` can be read, and assigned to a new sheet         |
+| Rows and columns       | Values, sizes, hiding, grouping, `eachRow`, `eachCell`, `spliceRows`, `spliceColumns`, `insertRow(s)`, `duplicateRow`, `row.splice`               |
+| Cells                  | Every value type, styles, merges, notes with their boxes, hyperlinks, names, data validation, shared and array formulas                           |
+| Tables                 | Adding, reading, renaming and removing; rows and columns; totals and header rows; filter buttons; styles                                          |
+| Conditional formatting | Adding, reading and removing, the Excel 2010 rules (`x14`) and every option of a data bar too                                                     |
+| Pictures               | Over cells, behind the cells, with hyperlinks                                                                                                     |
+| CSV                    | `readFile`, `writeFile`, `read`, `write`, `writeBuffer` with `map`, `dateFormats`, `dateFormat`, `parserOptions` and `formatterOptions`           |
+| Streaming              | `stream.xlsx.WorkbookWriter` and `stream.xlsx.WorkbookReader`                                                                                     |
 
 The examples of the ExcelJS README run as tests in this repository.
 
 ## How many tests of ExcelJS pass
 
-Compat passes 201/269 of the tests ExcelJS 4.4.0 tests itself with (74.7%), and ExcelJS
+Compat passes 203/269 of the tests ExcelJS 4.4.0 tests itself with (75.5%), and ExcelJS
 passes them all. Left out of the count are 60 tests of classes inside ExcelJS, which are
-not its API. The other 68 are:
+not its API. The other 66 are:
 
-| Tests | Why they fail                                                                                                                                           |
-| ----- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 24    | Compat [refuses](#what-it-refuses) the value. ExcelJS drops or shortens it, or writes it for Excel to repair. 9 of them are one rotation of -91 degrees |
-| 21    | The value is equal, and the test asks for the same object: a `Date`, a column, a style                                                                  |
-| 9     | The same thing is refused, in other words                                                                                                               |
-| 9     | The result is [another one](#what-behaves-differently): dates in a CSV, a colour of six digits                                                          |
-| 4     | Compat does not have it yet: `zip.zlib`, `entries: 'emit'`, moving a table, the `filterButton` of a column added to one                                 |
-| 1     | The test reads a field inside ExcelJS                                                                                                                   |
+| Tests | Why they fail                                                                                                                                            |
+| ----- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 25    | Compat [refuses](#what-it-refuses) the value. ExcelJS drops or shortens it, or writes it for Excel to repair. 10 of them are one rotation of -91 degrees |
+| 21    | The value is equal, and the test asks for the same object: a `Date`, a column, a style                                                                   |
+| 9     | The same thing is refused, in other words                                                                                                                |
+| 9     | The result is [another one](#what-behaves-differently): dates in a CSV, a colour of six digits                                                           |
+| 1     | Compat does not have it yet: moving a table                                                                                                              |
+| 1     | The test reads a field inside ExcelJS                                                                                                                    |
 
 Each is listed with its reason in
 [`known-failures.json`](https://github.com/xcelljs/xcelljs/blob/main/scripts/exceljs-suite/known-failures.json),
@@ -156,19 +156,20 @@ and every pull request runs them again. `pnpm exceljs:suite` does so in the repo
   written. Merges come along without `mergeCells`, and so do page breaks and the borders
   of merged cells, which ExcelJS loses. As in ExcelJS, `state` is not taken. A table
   needs a new name: `tables: ws.model.tables.map((t) => ({ ...t, name, displayName: name }))`.
-- A table with no rows of data, which Excel does not open, and a row longer than the
-  table is wide.
+- A row of a table longer than the table is wide.
 - `ws.addImage(id, 'B2')`. For a picture at one cell give `{ tl, ext }`; a range
   covers two cells or more.
 - Reading options other than `maxRows`, `maxCols`, `base64` and `ignoreNodes`, and the
   `limits` of xcelljs itself.
-- A streaming writer takes no row style in `addRow`, and of `zip` only `forceZip64`.
-  As in ExcelJS, it has no `addTable`, `addImage` or `spliceRows`.
-- A streaming reader takes no `'emit'` for `hyperlinks` or `entries`.
+- A streaming writer takes no row style in `addRow`. As in ExcelJS, it has no `addTable`,
+  `addImage` or `spliceRows`.
+- A streaming reader takes no `sharedStrings: 'emit'`, which puts an index in a cell in
+  place of its text. Say `'cache'`.
 - `encoding` for `csv.readFile` and `csv.writeFile`, unless it is UTF-8.
 - `escapeFormulas` for CSV, which only xcelljs itself has
   ([how](#csv)).
-- Values no file can hold: `NaN`, and text cut in the middle of an emoji, and an
+- Values no file can hold: `NaN` and `Infinity`, a `Date` that is none, text over 32,767
+  characters or cut in the middle of an emoji, a sheet name over 31 characters, and an
   object with no JSON (one that holds itself or a `BigInt`).
 
 **Edits that would break the file** are refused as well, where ExcelJS writes them:
@@ -204,6 +205,9 @@ a formula with a parenthesis, a bracket or a quote left open.
   picked, and edits it together with the sheet you see where its tab was picked too, so
   another tab is picked for it. A workbook with every sheet hidden is refused when it is
   written. ExcelJS does neither.
+- **Changing `ws.orderNo` moves the tab at once**, and what the file says by place moves
+  with it. ExcelJS leaves the tab that is picked where it was, and Excel then opens two
+  sheets picked together.
 - `ws.columns` of an untouched sheet is `[]`, not `null`.
 
 ### Cells and styles
@@ -219,8 +223,17 @@ a formula with a parenthesis, a bracket or a quote left open.
 - **A control character in a text stays.** ExcelJS takes it out.
 - **The rows of a table stay in place when its header row goes.** ExcelJS moves them up
   by one.
+- **A table with no rows keeps one empty row**, as in Excel, which does not open the file
+  ExcelJS writes for one. The first row you add takes its place. `addTable` refuses where
+  something stands in the cells it would take.
+- **Removing a table leaves its totals adding up the same cells**, by their addresses, as
+  Excel's Convert to Range does. In ExcelJS they read `#REF!` from then on.
 - **A picture with a size is held by one corner**: given `{ tl, ext }`, its `editAs` reads
   `oneCell` in a file that was read.
+- **A data bar shows what you say.** ExcelJS writes nothing for
+  `negativeBarColorSameAsPositive: true`, and Excel reads that as `false`. Of `minLength`
+  and `maxLength` Excel keeps only 0 with 100; any others it reads as 10 and 90, whichever
+  library wrote them.
 - **The `numFmt` of a conditional format** reads as its code, `'0.00'`, not as
   `{ id, formatCode }`.
 - **A conditional format over whole columns reads as the cells they hold**: `A:A` is
@@ -301,7 +314,10 @@ const csv = core.sheet('Data').toCsv({ escapeFormulas: true });
   wait in memory, so finish one sheet before starting the next.
 - **What is committed is closed.** Setting views or columns after the first row has
   gone, or anything on a committed sheet, throws; ExcelJS drops it.
-- Styles are always written, whatever `useStyles` says.
+- Styles are always written, whatever `useStyles` says, and `zlib` and `store` of `zip` are
+  taken and change nothing: the file holds the same either way.
+- **The `entry` events come in the order things are read**, not the one the file holds them
+  in, and the `rId` of a `hyperlink` event is the reading's own.
 
 ## Files ExcelJS has written
 

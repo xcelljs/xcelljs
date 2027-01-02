@@ -3,6 +3,16 @@
 Changes that can break code written for an earlier version, from 0.3.0 on. Everything else
 is on the [Releases page](https://github.com/xcelljs/xcelljs/releases).
 
+## 0.5.0
+
+- **compat: `cell.text` of a boolean is `true`**, where it was `TRUE`, and of a date a
+  formula gives the text of the `Date`. A date in a cell with no format is saved as `mm-dd-yy` with a time of day too. All are as in ExcelJS.
+- **compat: a row added to a table read from a file with one empty row takes that row.** It
+  is how Excel keeps a table with no data. Up to 0.4.0 the row went below it.
+- **Removing a table with a totals row leaves the totals** adding up the same cells by their
+  addresses, where it was refused. A cell in the table that names it without a column, such
+  as `ROWS(Sales)`, now stops the removal.
+
 ## 0.4.0
 
 - **The same data validation on cells side by side is written as one rule** over the range,

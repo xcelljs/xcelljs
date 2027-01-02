@@ -17,6 +17,7 @@ export { MAX_PAGE_BREAKS } from '../codec/breaks';
 export type { CfExtensionColor, CfExtensionRule } from '../codec/cf-extensions';
 export type {
   CfRule,
+  ExtendedBar,
   ExtendedRule,
   Threshold,
 } from '../codec/conditional-formats';
