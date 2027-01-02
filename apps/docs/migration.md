@@ -156,13 +156,16 @@ and every pull request runs them again. `pnpm exceljs:suite` does so in the repo
   written. Merges come along without `mergeCells`, and so do page breaks and the borders
   of merged cells, which ExcelJS loses. As in ExcelJS, `state` is not taken. A table
   needs a new name: `tables: ws.model.tables.map((t) => ({ ...t, name, displayName: name }))`.
-- A row of a table longer than the table is wide.
+- A row of a table longer than the table is wide, and a column before its first one.
+- Switching the totals row or the header row of a table in the same `commit()` as its
+  rows or columns, or taking a column out along with other changes. Commit one, then the
+  other.
 - `ws.addImage(id, 'B2')`. For a picture at one cell give `{ tl, ext }`; a range
   covers two cells or more.
 - Reading options other than `maxRows`, `maxCols`, `base64` and `ignoreNodes`, and the
   `limits` of xcelljs itself.
-- A streaming writer takes no row style in `addRow`. As in ExcelJS, it has no `addTable`,
-  `addImage` or `spliceRows`.
+- A streaming writer takes no row style in `addRow`, and of `zip` no `comment` or
+  `forceLocalTime`. As in ExcelJS, it has no `addTable`, `addImage` or `spliceRows`.
 - A streaming reader takes no `sharedStrings: 'emit'`, which puts an index in a cell in
   place of its text. Say `'cache'`.
 - `encoding` for `csv.readFile` and `csv.writeFile`, unless it is UTF-8.

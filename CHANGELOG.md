@@ -5,13 +5,38 @@ is on the [Releases page](https://github.com/xcelljs/xcelljs/releases).
 
 ## 0.5.0
 
-- **compat: `cell.text` of a boolean is `true`**, where it was `TRUE`, and of a date a
-  formula gives the text of the `Date`. A date in a cell with no format is saved as `mm-dd-yy` with a time of day too. All are as in ExcelJS.
-- **compat: a row added to a table read from a file with one empty row takes that row.** It
-  is how Excel keeps a table with no data. Up to 0.4.0 the row went below it.
+Most of these are in `@xcelljs/compat`, which now gives what ExcelJS 4.4.0 gives where it
+gave something else. In the core:
+
 - **Removing a table with a totals row leaves the totals** adding up the same cells by their
   addresses, where it was refused. A cell in the table that names it without a column, such
   as `ROWS(Sales)`, now stops the removal.
+- **`ws.dataValidations` also lists the rules that read another sheet**, which Excel keeps
+  apart from the others, so a file read may have more entries.
+
+In compat:
+
+- **`writeBuffer()`, `stream.read()` and a picture's `buffer` give a `Buffer` in Node.js**,
+  where they gave a `Uint8Array`. It is one still, but `toString()` and a strict comparison
+  tell them apart.
+- **Options for reading a file do what they say.** `maxRows` and `maxCols` were dropped, and
+  now refuse a file over them; an option compat does not know is refused.
+- **Setting `ws.orderNo` moves the tab**, where it did nothing.
+- **A change inside what a cell hands over reaches the sheet**: `cell.font.bold = true` threw
+  in a module and was lost in a script. It is so for rows, columns, notes, views, data
+  validations and conditional formats too.
+- **A `null` written over the rest of a merge keeps the merged value**, which it emptied.
+- **`eachCell` of a column hands over the cell of every row that holds something**, the
+  empty ones too, and `ws.dimensions` leaves out empty cells at the edge.
+- **`cell.text` of a boolean is `true`**, where it was `TRUE`, and of a date a formula gives
+  the text of the `Date`. A date in a cell with no format gets `mm-dd-yy` with a time of day
+  too.
+- **Some values read otherwise.** A part of a format that was never given is `undefined`, not
+  `null`; the first cell of a shared formula has `ref` and `shareType`; `ws.views` of a new
+  sheet is `[]`; `tabColor` has only the keys it is given; a data bar has the fields of
+  Excel 2010.
+- **A row added to a table read from a file with one empty row takes that row.** It is how
+  Excel keeps a table with no data. Up to 0.4.0 the row went below it.
 
 ## 0.4.0
 

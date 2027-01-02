@@ -2840,6 +2840,43 @@ describe('a table on a sheet', () => {
   });
 });
 
+describe('a totals row that goes as a column does', () => {
+  it('says to commit the one before the other, and that works', () => {
+    const ws = new Workbook().addWorksheet('S');
+    const table = ws.addTable({
+      name: 'T',
+      ref: 'A1',
+      totalsRow: true,
+      columns: [{ name: 'a' }, { name: 'b', totalsRowFunction: 'sum' }],
+      rows: [[1, 2]],
+    });
+    table.totalsRow = false;
+    table.removeColumns(0, 1);
+    // Not that the sum would come to stand first: no row is left for it.
+    expect(() => table.commit()).toThrow(
+      /cannot hide the totals row of table "T" while .* commit it on its own, then the rest/u,
+    );
+    expect(ws.getCell('B3').value).toMatchObject({
+      formula: 'SUBTOTAL(109,T[b])',
+    });
+
+    const again = new Workbook().addWorksheet('S');
+    const other = again.addTable({
+      name: 'T',
+      ref: 'A1',
+      totalsRow: true,
+      columns: [{ name: 'a' }, { name: 'b', totalsRowFunction: 'sum' }],
+      rows: [[1, 2]],
+    });
+    other.totalsRow = false;
+    other.commit();
+    other.removeColumns(0, 1);
+    other.commit();
+    expect(other.model.tableRef).toBe('A1:A2');
+    expect(again.getCell('A1').value).toBe('b');
+  });
+});
+
 describe('what the types of ExcelJS declare on a table', () => {
   it('reads as `undefined`, and turns an assignment down', () => {
     const ws = new Workbook().addWorksheet('S');

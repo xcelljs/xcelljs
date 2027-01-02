@@ -149,12 +149,14 @@ ExcelJS 4.4.0이 자기 자신을 검증하는 데 쓰는 테스트 가운데 20
   있으면 거부하며, 이때는 아무것도 쓰지 않습니다. `mergeCells`를 따로 넣지 않아도 병합이 복사되고, ExcelJS에서 사라지는
   페이지 나누기와 병합된 셀의 테두리도 그대로 옮겨집니다. `state`는 ExcelJS처럼 옮기지 않습니다. 표는 이름을 새로 지어야 합니다:
   `tables: ws.model.tables.map((t) => ({ ...t, name, displayName: name }))`.
-- 표의 열보다 값이 많은 행.
+- 표의 열보다 값이 많은 행과, 표의 첫 열 앞에 추가하는 열.
+- 표의 요약 행이나 머리글 행을 켜고 끄면서 행이나 열도 바꾼 `commit()`, 열 삭제와 다른 변경을 함께 넣은 `commit()`.
+  하나씩 나누어 저장하세요.
 - `ws.addImage(id, 'B2')`처럼 셀 하나만 지정한 이미지. 이미지를 셀 하나에 배치하려면 `{ tl, ext }`를
   사용하세요. 범위로 지정할 때는 두 셀 이상이어야 합니다.
 - 파일을 읽을 때 `maxRows`, `maxCols`, `base64`, `ignoreNodes`와 xcelljs 자체 옵션인 `limits`를 제외한 다른
   옵션.
-- 스트리밍 쓰기에서 `addRow`의 행 스타일. ExcelJS와 마찬가지로 `addTable`, `addImage`, `spliceRows`는 없습니다.
+- 스트리밍 쓰기에서 `addRow`의 행 스타일과 `zip` 옵션의 `comment`, `forceLocalTime`. ExcelJS와 마찬가지로 `addTable`, `addImage`, `spliceRows`는 없습니다.
 - 스트리밍 읽기의 `sharedStrings: 'emit'`. 셀에 텍스트 대신 번호가 들어가는 옵션입니다. `'cache'`를 쓰세요.
 - UTF-8이 아닌 `csv.readFile`과 `csv.writeFile`의 `encoding`.
 - CSV의 `escapeFormulas`. xcelljs 코어에서만 지원합니다([사용 방법](#csv)).

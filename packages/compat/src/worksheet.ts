@@ -3728,8 +3728,14 @@ export class Worksheet {
     // A table a file left with **no data row** is not asked: the core
     // turns any change of its height down outright, and saying what
     // ExcelJS would write in a row that is the table's only one would
-    // only stand in the way of that.
-    if (model.totalsRow && (moves.length > 0 || (alsoRows && data > 0))) {
+    // only stand in the way of that. Nor is one whose totals row goes in
+    // this same commit: that is turned down below, saying to commit the
+    // toggle on its own.
+    if (
+      model.totalsRow &&
+      totalsRow === undefined &&
+      (moves.length > 0 || (alsoRows && data > 0))
+    ) {
       const after: (number | undefined)[] = model.columns.map(
         (_, index) => index,
       );
@@ -4459,7 +4465,13 @@ export class Worksheet {
     const letter = columnName(at);
     const reaches = (range: CellRange) => range.right >= at;
     for (const cell of this.core.cells())
-      if (cell.col >= at && (cell.row < table.top || cell.row > table.bottom))
+      // A cell stored with nothing in it, as the one a hidden totals row
+      // leaves, is the same wherever it stands.
+      if (
+        cell.col >= at &&
+        (cell.row < table.top || cell.row > table.bottom) &&
+        this.holds(cell.row, cell.col)
+      )
         return `the sheet holds ${cell.address}, outside the table's rows, which Excel would leave where it is`;
     for (const { min, max } of this.core.columnRanges())
       if (max >= at)
