@@ -5,11 +5,7 @@ import type { CellRecord, RowRecord, SheetContext } from './worksheet';
 
 import { columnName } from '../model/address';
 import { dateToSerial, hasTime } from '../model/date';
-import {
-  BUILTIN_NUMBER_FORMATS,
-  DATE_FORMAT_ID,
-  DATE_TIME_FORMAT_ID,
-} from '../model/number-format';
+import { BUILTIN_NUMBER_FORMATS, DATE_FORMAT_ID } from '../model/number-format';
 import { WriteError } from '../util/errors';
 import { escapeAttribute, escapeText } from '../xml';
 import { serializeStringItem, xmlSpace } from './shared-strings';
@@ -155,7 +151,9 @@ export class CellEncoder {
           const key = style * 2 + (time ? 1 : 0);
           let dated = this.dateStyles.get(key);
           if (dated === undefined) {
-            const id = time ? DATE_TIME_FORMAT_ID : DATE_FORMAT_ID;
+            const id = time
+              ? this.context.styles.dateTimeFormat
+              : DATE_FORMAT_ID;
             dated = this.context.styles.intern(
               {
                 ...this.context.styles.resolve(style),

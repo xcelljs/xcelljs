@@ -176,8 +176,11 @@ describe('Column', () => {
     expect(column.values).toEqual([undefined, 'a', undefined, 'c']);
     const seen: [number, unknown][] = [];
     column.eachCell((cell, row) => seen.push([row, cell.value]));
+    // The row holds something, so its cell is handed over, empty or not
+    // (ExcelJS 4.4.0, 2027-01-02).
     expect(seen).toEqual([
       [1, 'a'],
+      [2, null],
       [3, 'c'],
     ]);
     const all: number[] = [];

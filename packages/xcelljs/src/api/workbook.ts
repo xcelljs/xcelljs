@@ -397,6 +397,14 @@ export class Workbook {
     this.document.styles.digitWidth = pixels;
   }
 
+  /**
+   * @internal Which built-in number format a date with a time of day is
+   * given where its cell has none (`22`, the date and the time).
+   */
+  set dateTimeFormat(id: number) {
+    this.document.styles.dateTimeFormat = id;
+  }
+
   /** Whether anything changed since the workbook was read. */
   /**
    * The parts of the package, in the order it holds them. A reader meets

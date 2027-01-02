@@ -251,6 +251,15 @@ export class Cell {
     return this.part.cell(this.row, this.col)?.style !== undefined;
   }
 
+  /**
+   * @internal Whether the cell carries a format of its own that is not the
+   * workbook's plain one (`s="0"`). LibreOffice writes that one on the empty
+   * cells of a row, where it says nothing.
+   */
+  get formatted(): boolean {
+    return (this.part.cell(this.row, this.col)?.style ?? 0) !== 0;
+  }
+
   private styleIndex(): number {
     return (
       this.part.cell(this.row, this.col)?.style ??

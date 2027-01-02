@@ -524,7 +524,41 @@ describe('formulas as Excel stores them', () => {
   });
 });
 
+describe('the format of a date that has none', () => {
+  it('shows the time of day, unless the workbook is told otherwise', async () => {
+    const value = {
+      year: 2024,
+      month: 1,
+      day: 15,
+      hour: 10,
+      minute: 30,
+      second: 0,
+      millisecond: 0,
+    };
+    const formats: (string | undefined)[] = [];
+    for (const id of [undefined, 14]) {
+      const wb = new Workbook();
+      if (id !== undefined) wb.dateTimeFormat = id;
+      wb.addSheet('S').cell('A1').value = { kind: 'date', value };
+      const back = await Workbook.read(await wb.write());
+      formats.push(back.sheet('S')!.cell('A1').style.numberFormat);
+    }
+    expect(formats).toEqual(['m/d/yy h:mm', 'mm-dd-yy']);
+  });
+});
+
 describe('a cell’s own style', () => {
+  it('says whether it is more than the plain one', () => {
+    const ws = new Workbook().addSheet('S');
+    ws.cell('A1').value = 1;
+    ws.cell('B1').style = { font: { bold: true } };
+    expect(['A1', 'B1', 'C1'].map((at) => ws.cell(at).formatted)).toEqual([
+      false,
+      true,
+      false,
+    ]);
+  });
+
   it('says what was set, and writes a flag that is off by leaving it out', async () => {
     const wb = new Workbook();
     const ws = wb.addSheet('S');

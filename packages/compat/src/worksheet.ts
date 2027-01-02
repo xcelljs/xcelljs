@@ -79,7 +79,7 @@ import { isSingle, toFilterRange, toRange } from './merge';
 import { CompatHeaderFooter, CompatPageSetup } from './page-setup';
 import { definePending } from './pending';
 import { Range } from './range';
-import { Row } from './row';
+import { Row, leaves } from './row';
 import {
   type CompatWorksheetModelInput,
   writeSheetModel,
@@ -637,10 +637,25 @@ export class Worksheet {
   /**
    * The block of cells the sheet holds something in (`B2:D5`), as
    * ExcelJS's `Range`. A sheet with nothing in it gives the empty
-   * range, which reads as `A1:A1`.
+   * range, which reads as `A1:A1`. A cell with only a format is left out,
+   * as it is there.
    */
   get dimensions(): Range {
-    return Range.of(parseRange(this.core.dimension ?? ''));
+    return Range.of(this.valueBlock());
+  }
+
+  /** The block the cells holding a value span; none on an empty sheet. */
+  private valueBlock(): CellRange | undefined {
+    const rows = this.filled;
+    if (rows.length === 0) return undefined;
+    let left = Infinity;
+    let right = 0;
+    for (const [, columns] of rows)
+      for (const column of columns) {
+        left = Math.min(left, column);
+        right = Math.max(right, column);
+      }
+    return { top: rows[0]![0], left, bottom: rows.at(-1)![0], right };
   }
 
   /** The sheet's own id, which is not its position (see the core's `id`). */
@@ -753,6 +768,10 @@ export class Worksheet {
    * given a value is added to it, and only clearing one throws it away.
    * The walks go over what is in here, so a sheet holding one cell costs
    * one step however far down the sheet that cell sits.
+   *
+   * A cell with neither a value nor a format of its own is not counted:
+   * LibreOffice fills a row with them out to column 1024, and ExcelJS
+   * leaves them out as it reads (4.4.0 measured, 2027-01-02).
    */
   private get cellIndex(): CellIndex {
     this.fresh();
@@ -760,8 +779,10 @@ export class Worksheet {
       const rows = new Map<number, Set<number>>();
       const reach = new Map<number, number>();
       for (const cell of this.core.cells()) {
+        const empty = cell.value.kind === 'empty';
+        if (empty && !cell.formatted) continue;
         reach.set(cell.row, Math.max(reach.get(cell.row) ?? 0, cell.col));
-        if (cell.value.kind === 'empty') continue;
+        if (empty) continue;
         let row = rows.get(cell.row);
         if (!row) {
           row = new Set();
@@ -777,12 +798,13 @@ export class Worksheet {
       for (const ref of this.core.merges) {
         const merged = readRange(ref);
         for (let r = merged.top; r <= merged.bottom; r++) {
-          let row = rows.get(r);
-          if (!row) {
-            row = new Set();
-            rows.set(r, row);
-          }
-          for (let c = merged.left; c <= merged.right; c++) row.add(c);
+          const row = rows.get(r) ?? new Set();
+          for (let c = merged.left; c <= merged.right; c++)
+            // The top-left cell is no covered one: where it holds nothing
+            // ExcelJS calls it empty, and its walks pass it by (4.4.0
+            // measured, 2027-01-02).
+            if (r !== merged.top || c !== merged.left) row.add(c);
+          if (row.size > 0) rows.set(r, row);
           reach.set(r, Math.max(reach.get(r) ?? 0, merged.right));
         }
       }
@@ -823,11 +845,19 @@ export class Worksheet {
    */
   private measure(index: CellIndex, row: number): void {
     let far = 0;
-    for (const col of this.core.rowCells(row)) far = Math.max(far, col);
+    for (const col of this.core.rowCells(row))
+      if (col > far && this.holds(row, col)) far = col;
     for (const col of index.rows.get(row) ?? []) far = Math.max(far, col);
+    for (const col of this.coveredColumns(row)) far = Math.max(far, col);
     if (far === 0) index.reach.delete(row);
     else index.reach.set(row, far);
     index.shrunk.delete(row);
+  }
+
+  /** Whether the sheet stores a cell there that says something. */
+  private holds(row: number, column: number): boolean {
+    const cell = this.core.cell(row, column);
+    return cell.formatted || cell.value.kind !== 'empty';
   }
 
   /** Says that the cells of a row now reach this column, or further. */
@@ -1001,16 +1031,20 @@ export class Worksheet {
       this.layout = undefined;
     const index = this.cells;
     if (index === undefined) return;
-    // A cell of a merge counts for as long as the merge is there.
-    if (this.core.cell(row, column).merge !== undefined) return;
+    // A cell a merge covers counts for as long as the merge is there.
+    const merge = this.core.cell(row, column).merge;
+    if (merge !== undefined) {
+      const { top, left } = readRange(merge);
+      if (top !== row || left !== column) return;
+    }
     const columns = index.rows.get(row);
     if (columns?.delete(column) && columns.size === 0) {
       index.rows.delete(row);
       index.order = undefined;
       index.extent = undefined;
     }
-    if (this.core.hasCell(row, column)) {
-      // Empty, and still stored for the format it has.
+    if (this.holds(row, column) || merge !== undefined) {
+      // Empty, and still there for its format, or as the corner of a merge.
       this.reached(index, row, column);
       return;
     }
@@ -1046,10 +1080,12 @@ export class Worksheet {
       this.layout = { rows: row, columns: this.layout.columns };
     const index = this.cells;
     if (index === undefined) return;
-    // Only ever further out: the sheet goes on storing a cell whose
-    // format is taken off again, as ExcelJS goes on holding one whose
-    // `font` is set to `null` (4.4.0 measured, 2026-12-06). Taking a
-    // cell away is a write of the row, which says so as a cleared one.
+    // A cell whose format was taken off is stored still, and says nothing.
+    if (!this.holds(row, column)) {
+      index.shrunk.add(row);
+      index.extent = undefined;
+      return;
+    }
     this.reached(index, row, column);
   }
 
@@ -1117,6 +1153,15 @@ export class Worksheet {
     for (const [row, columns] of this.filled)
       if (columns.has(column))
         yield [row, new Cell(this.core.cell(row, column), this)];
+  }
+
+  /**
+   * @internal The cells of one column on every row that holds a value, be
+   * it in this column or another: the rows ExcelJS's `column.eachCell`
+   * goes down.
+   */
+  *columnDown(column: number): Generator<[number, Cell]> {
+    for (const [row] of this.filled) yield [row, this.cellAt(row, column)];
   }
 
   // ===== printing ==========================================================
@@ -1386,12 +1431,10 @@ export class Worksheet {
         // sheet holding only `A1:B5`, and `addRow` went to row 6.
         this.cellWritten(row, col, false);
       }
-      // The top-left cell is one of the merge's cells too: it holds the
-      // value the whole of it shows, and the index counts every cell a
-      // merge covers, so it has to be said as well. Without it the sheet
-      // answers for a merge over an empty corner one way while it is
-      // open and another once it is read back.
-      this.cellWritten(range.top, range.left, false);
+      // The top-left cell may have been given a format just now, so it is
+      // looked at again. It counts only where it holds a value, which is
+      // how a file that is read answers too.
+      this.cellSettled(range.top, range.left);
       // The covered cells took the master's own format object, so from
       // here one part written into any of them shows on all. Keeping each
       // cell's format leaves them apart, as it does in ExcelJS.
@@ -1499,7 +1542,10 @@ export class Worksheet {
         cell.style = fullPatch(own);
         this.cellWritten(row, col, false);
       }
+      // A block that grew up or to the left has another corner now, and
+      // covers the one it had, which then counts whatever it holds.
       this.cellWritten(anchor.row, anchor.col, false);
+      this.cellSettled(box.top, box.left);
     } catch (error) {
       if (held === undefined) this.core.unmerge(ref);
       else this.core.resizeMerge(ref, held);
@@ -2612,8 +2658,9 @@ export class Worksheet {
           // The column was emptied first, so a value that is not there
           // leaves the cell empty rather than writing over it — which
           // is what ExcelJS's `insert[i] || null` comes to as well.
-          if (value === undefined) return;
-          this.getCell(index + 1, start + i).value = value;
+          // Nothing for a cell a merge covers leaves the block its value.
+          const cell = this.getCell(index + 1, start + i);
+          if (value !== undefined && !leaves(cell, value)) cell.value = value;
         });
       });
     } catch (error) {

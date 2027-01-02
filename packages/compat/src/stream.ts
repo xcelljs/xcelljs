@@ -45,7 +45,7 @@ import { Range } from './range';
 import { type SheetProperties, applyProperties } from './sheet-properties';
 import { WorkbookReader } from './stream-reader';
 import { toldBookViews } from './view';
-import { type SheetOptions, Workbook } from './workbook';
+import { DATE_FORMAT, type SheetOptions, Workbook } from './workbook';
 import { rowOf } from './worksheet';
 
 /** A row of a sheet, as `eachRow` is given one. */
@@ -87,8 +87,15 @@ export interface WorkbookWriterOptionsLike {
    * writes it either way (apps/docs/migration.md).
    */
   useStyles?: boolean;
-  zip?: { forceZip64?: boolean };
+  /**
+   * ExcelJS's options for its zip library. `forceZip64` is done as asked;
+   * how hard to compress (`zlib`, `store`) is taken and changes nothing,
+   * since the file holds the same either way.
+   */
+  zip?: { forceZip64?: boolean; store?: boolean; zlib?: object };
 }
+
+const ZIP_OPTIONS = ['forceZip64', 'store', 'zlib'];
 
 const WRITER_OPTIONS = [
   'stream',
@@ -145,6 +152,7 @@ export class WorkbookWriter {
       sharedStrings: options.useSharedStrings ?? false,
       zip64: options.zip?.forceZip64 ?? false,
     });
+    this.core.dateTimeFormat = DATE_FORMAT;
     const kept: Uint8Array[] = [];
     // As in ExcelJS, a stream comes before a file name.
     const file =
@@ -1150,7 +1158,7 @@ function checkOptions(options: WorkbookWriterOptionsLike): void {
         )} on a streaming workbook writer yet; see https://xcelljs.github.io/xcelljs/migration`,
     );
   const zip = Object.keys(options.zip ?? {}).filter(
-    (key) => key !== 'forceZip64',
+    (key) => !ZIP_OPTIONS.includes(key),
   );
   if (zip.length > 0)
     throw new XcellError(

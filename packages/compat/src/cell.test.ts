@@ -273,29 +273,28 @@ describe('Cell', () => {
 
   it('gives a formula cell the html its own text makes', () => {
     // `html` only escapes `text`, so it carries the places where `text`
-    // itself is not ExcelJS's. ExcelJS 4.4.0 (2026-12-06) gave `"3"`,
-    // the escaped string and `""` for a formula with no result — the
-    // same three — and then `"[object Object]"` for an error result,
-    // `"true"` for a boolean one and the `Date.toString()` text for a
-    // date; compat gives the result it holds, written out plainly.
+    // itself is not ExcelJS's: `"[object Object]"` there for an error
+    // result (4.4.0, 2026-12-06), which compat writes out.
     const ws = sheet();
     ws.getCell('A1').value = { formula: 'SUM(1,2)', result: 3 };
     ws.getCell('A2').value = { formula: 'CONCAT("a","<b>")', result: 'a<b>' };
     ws.getCell('A3').value = { formula: 'NOW()' };
     ws.getCell('A4').value = { formula: 'A1/0', result: { error: '#DIV/0!' } };
     ws.getCell('A5').value = { formula: 'ISBLANK(B1)', result: true };
-    // UTC, so the text does not move with the machine's time zone.
-    ws.getCell('A6').value = {
-      formula: 'TODAY()',
-      result: new Date(Date.UTC(2020, 0, 3)),
-    };
+    const day = new Date(Date.UTC(2020, 0, 3));
+    ws.getCell('A6').value = { formula: 'TODAY()', result: day };
     expect([1, 2, 3, 4, 5, 6].map((r) => ws.getCell(`A${r}`).html)).toEqual([
       '3',
       'a&lt;b&gt;',
       '',
       '#DIV/0!',
-      'TRUE',
-      '2020-01-03',
+      'true',
+      String(day),
+    ]);
+    ws.getCell('B1').value = false;
+    expect([ws.getCell('B1').text, String(ws.getCell('A5'))]).toEqual([
+      'false',
+      'true',
     ]);
   });
 

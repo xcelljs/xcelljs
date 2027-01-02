@@ -518,6 +518,22 @@ describe('WorkbookWriter whose reader has gone', () => {
   });
 });
 
+describe('WorkbookWriter dates', () => {
+  it('takes the format of a date that has none', async () => {
+    const formats: (string | undefined)[] = [];
+    for (const id of [undefined, 14]) {
+      const bytes = await stream(async (writer) => {
+        if (id !== undefined) writer.dateTimeFormat = id;
+        await writer.addSheet('S').addRow([{ kind: 'date', value: date }]);
+        await writer.close();
+      });
+      const wb = await Workbook.read(bytes);
+      formats.push(wb.sheet('S')!.cell('A1').style.numberFormat);
+    }
+    expect(formats).toEqual(['m/d/yy h:mm', 'mm-dd-yy']);
+  });
+});
+
 describe('WorkbookWriter details', () => {
   it('reuses one interned style for a style object used on many rows', async () => {
     const bold = { font: { bold: true } };

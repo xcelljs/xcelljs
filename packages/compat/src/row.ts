@@ -290,6 +290,9 @@ export class Row {
       reached.push([this.number, col]);
     for (const [col, value] of writing) {
       reached.push([this.number, col]);
+      // What is written into a covered cell goes to the top-left one.
+      const { master } = this.sheet.cellAt(this.number, col);
+      reached.push([master.row, master.col]);
       // A cell that reads another's formula grows that cell's group, and
       // that cell is usually in another row: it goes back too where the
       // row is refused.
@@ -301,8 +304,10 @@ export class Row {
     const before = this.sheet.snapshotCells(reached);
     try {
       this.clear();
-      for (const [col, value] of writing)
-        this.sheet.getCell(this.number, col).value = value;
+      for (const [col, value] of writing) {
+        const cell = this.sheet.getCell(this.number, col);
+        if (!leaves(cell, value)) cell.value = value;
+      }
     } catch (error) {
       this.sheet.restoreCells(before);
       throw error;
@@ -332,8 +337,8 @@ export class Row {
 
   private clear(): void {
     const owned = this.sheet.tableColumns(this.number);
-    for (const [col] of this.sheet.rowCells(this.number))
-      if (!owned.has(col)) this.sheet.getCell(this.number, col).value = null;
+    for (const [col, cell] of this.sheet.rowCells(this.number))
+      if (!owned.has(col) && !leaves(cell, null)) cell.value = null;
   }
 
   /** Which column each of the given values goes in. */
@@ -680,6 +685,17 @@ interface Held {
    * written again from that would lose both.
    */
   note: Note | undefined;
+}
+
+/**
+ * Whether writing the value of a row leaves the cell alone: nothing, into a
+ * cell a merge covers. That cell passes what it is given on to the top-left
+ * one, so the `null` beside a title would empty the title, and the values of
+ * one row the block above it. ExcelJS makes the cells of the row anew and the
+ * block keeps its value (4.4.0 measured, 2027-01-02).
+ */
+export function leaves(cell: Cell, value: CompatCellValue): boolean {
+  return (value === null || value === undefined) && cell.master !== cell;
 }
 
 /** ExcelJS members of a row that compat does not carry yet. */

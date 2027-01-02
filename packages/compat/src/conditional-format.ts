@@ -487,7 +487,11 @@ function toCoreRule(rule: CfRuleLike, at: number): ConditionalFormat {
       return {
         ...common,
         type,
-        iconSet: rule['iconSet'] as never,
+        // ExcelJS's own name for the set it takes by default, which is no
+        // name of a file; Excel's is the same lights (4.4.0 README).
+        iconSet: (rule['iconSet'] === '3TrafficLights'
+          ? '3TrafficLights1'
+          : rule['iconSet']) as never,
         ...thresholds(rule),
         ...flag(rule, 'showValue'),
         ...flag(rule, 'reverse'),

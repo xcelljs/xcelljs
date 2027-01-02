@@ -386,13 +386,17 @@ export class Cell {
   /**
    * The text ExcelJS shows for the cell. A date is the JS `Date`'s own
    * `toString()`, which is what ExcelJS 4.4.0 gives (measured 2026-11-26),
-   * and so reads in the machine's time zone; everything else is the value
-   * as the file holds it.
+   * and so reads in the machine's time zone; a boolean is `true` or
+   * `false`. A formula says what it came to in the same way. An error, a
+   * zero and a `false` it came to are written out, where ExcelJS gives
+   * `[object Object]` and nothing (4.4.0 measured, 2027-01-02).
    */
   get text(): string {
     const master = this.master.core;
-    const value = master.value;
-    return value.kind === 'date' ? String(fromCoreValue(value)) : master.text;
+    const { value } = master;
+    const shown = value.kind === 'formula' ? value.result : value;
+    if (shown?.kind === 'date') return String(fromCoreValue(shown));
+    return shown?.kind === 'boolean' ? String(shown.value) : master.text;
   }
 
   /**
@@ -488,9 +492,7 @@ export class Cell {
    * what ExcelJS's `html` gives. It escapes what it is given each time,
    * so text that already holds an entity comes back escaped twice
    * (`&amp;` reads as `&amp;amp;`, 4.4.0 measured, 2026-12-06). The
-   * escaping is ExcelJS's, the text is compat's: where {@link text}
-   * differs from ExcelJS — a formula's date, boolean or error result —
-   * so does this (apps/docs/migration.md).
+   * escaping is ExcelJS's, the text is {@link text}.
    */
   get html(): string {
     let html = this.text;

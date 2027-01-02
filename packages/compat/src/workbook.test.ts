@@ -226,6 +226,58 @@ describe('Workbook', () => {
   });
 });
 
+describe('the format of a date that has none', () => {
+  it('is the day, with a time of day or without, as in ExcelJS', async () => {
+    // ExcelJS 4.4.0 gives `mm-dd-yy` to both (2027-01-02).
+    const formats = async (wb: Workbook) => {
+      const ws = wb.addWorksheet('Dates');
+      ws.addRow([new Date(Date.UTC(2024, 0, 15, 10, 30))]);
+      ws.addRow([new Date(Date.UTC(2024, 0, 15))]);
+      ws.getCell('B1').value = {
+        formula: 'NOW()',
+        result: new Date(Date.UTC(2024, 0, 15, 10, 30)),
+      };
+      ws.getCell('B2').value = new Date(Date.UTC(2024, 0, 15, 10, 30));
+      ws.getCell('B2').numFmt = 'yyyy-mm-dd hh:mm';
+      const back = new Workbook();
+      await back.xlsx.load(await wb.xlsx.writeBuffer());
+      return ['A1', 'A2', 'B1', 'B2'].map(
+        (at) => back.getWorksheet('Dates')!.getCell(at).numFmt,
+      );
+    };
+    const wanted = ['mm-dd-yy', 'mm-dd-yy', 'mm-dd-yy', 'yyyy-mm-dd hh:mm'];
+    expect(await formats(new Workbook())).toEqual(wanted);
+    // And in a workbook that was read.
+    const first = new Workbook();
+    first.addWorksheet('First');
+    const read = new Workbook();
+    await read.xlsx.load(await first.xlsx.writeBuffer());
+    expect(await formats(read)).toEqual(wanted);
+  });
+});
+
+describe('a sheet added with the colour of its tab', () => {
+  it('takes it the way the first versions of ExcelJS did', () => {
+    const wb = new Workbook();
+    const added = [
+      wb.addWorksheet('a', 'FFC00000' as never),
+      wb.addWorksheet('b', { argb: 'FFC00000' } as never),
+      wb.addWorksheet('c', { theme: 4 } as never),
+      wb.addWorksheet('d', { indexed: 5 } as never),
+      wb.addWorksheet('e', '' as never),
+      wb.addWorksheet('f', null as never),
+    ];
+    expect(added.map((ws) => ws.properties.tabColor)).toEqual([
+      { argb: 'FFC00000' },
+      { argb: 'FFC00000' },
+      { theme: 4 },
+      { indexed: 5 },
+      undefined,
+      undefined,
+    ]);
+  });
+});
+
 describe('the windows a workbook opens in', () => {
   it('names none to begin with, and keeps what it is given', () => {
     const wb = new Workbook();

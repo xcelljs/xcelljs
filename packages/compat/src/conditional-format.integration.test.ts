@@ -98,6 +98,29 @@ describe('a rule drawing a gradient', () => {
   });
 });
 
+describe('the icon set ExcelJS takes by default', () => {
+  it('goes by the name Excel has for it', () => {
+    const ws = new Workbook().addWorksheet('S');
+    ws.addConditionalFormatting({
+      ref: 'A1:A3',
+      rules: [
+        {
+          type: 'iconSet',
+          iconSet: '3TrafficLights',
+          cfvo: [
+            { type: 'percent', value: 0 },
+            { type: 'percent', value: 33 },
+            { type: 'percent', value: 67 },
+          ],
+        },
+      ],
+    });
+    expect(ws.core.conditionalFormats[0]).toMatchObject({
+      iconSet: '3TrafficLights1',
+    });
+  });
+});
+
 describe('an icon set Excel 2007 cannot spell', () => {
   it('writes the bytes ExcelJS writes, and reads them back', async () => {
     const wb = new Workbook();

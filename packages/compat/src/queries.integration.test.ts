@@ -301,7 +301,7 @@ describe('a sheet asked about itself', () => {
       was.actualRowCount,
       was.rowCount,
     ]);
-    expect(live[0]).toEqual({ min: 1, max: 1 });
+    expect(live).toEqual([null, 0, 2, 3]);
   });
 
   it('moves the merges it holds when the rows move under them', async () => {

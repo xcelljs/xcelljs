@@ -4,6 +4,7 @@ import type { WriteOptions } from '@xcelljs/core';
 
 import type { CsvInput, CsvReadOptionsLike, CsvWriteOptionsLike } from './csv';
 import type { DefinedNameRanges } from './defined-names';
+import type { CompatColor } from './font';
 import type { HeldImage, ImageLike, MediaModel } from './image';
 import type { ReaderInput } from './input';
 import type { WritableLike } from './outlet';
@@ -128,6 +129,18 @@ export interface Csv {
 }
 
 /**
+ * The built-in format (`mm-dd-yy`) ExcelJS gives a date whose cell has none,
+ * with a time of day or without (4.4.0 measured, 2027-01-02). The core's own
+ * shows the time as well.
+ */
+export const DATE_FORMAT = 14;
+
+function withExcelJsDates(document: CoreWorkbook): CoreWorkbook {
+  document.dateTimeFormat = DATE_FORMAT;
+  return document;
+}
+
+/**
  * A workbook, with the surface ExcelJS code uses.
  *
  * `xlsx.load` fills this same instance, as it does in ExcelJS, so the
@@ -137,7 +150,7 @@ export interface Csv {
  * and the cache is dropped when a file is loaded over it.
  */
 export class Workbook {
-  private document = new CoreWorkbook();
+  private document = withExcelJsDates(new CoreWorkbook());
   /**
    * @internal What this workbook holds rows for, when it is a streaming
    * writer's or reader's buffer: a cell of such a sheet names it as its
@@ -546,7 +559,7 @@ export class Workbook {
       this.images = images;
       this.themes = themes.themes;
       this.themesFailed = themes.failed;
-      this.document = document;
+      this.document = withExcelJsDates(document);
       this.sheets = new Map();
       // What the file says is all it says: ExcelJS reads these over its
       // own constructor's values, so a file with no properties part has
@@ -772,7 +785,7 @@ export class Workbook {
   addWorksheet(name?: string, options?: SheetOptions): Worksheet {
     this.notTheFile('adding a sheet');
     const { pageSetup, headerFooter, views, properties, state, ...rest } =
-      options ?? {};
+      sheetOptions(options);
     const others = Object.keys(rest);
     if (others.length > 0)
       throw new XcellError(
@@ -887,6 +900,21 @@ function fitted(pageSetup: PageSetupLike): PageSetupLike {
 }
 
 /** The `addWorksheet` options compat carries. */
+/**
+ * The options as they are, or what ExcelJS's first versions took in their
+ * place: the colour of the tab, as an object or as its `argb`. ExcelJS still
+ * takes it, and says it is deprecated (4.4.0 `lib/doc/workbook.js`).
+ */
+function sheetOptions(options: SheetOptions | undefined): SheetOptions {
+  const given: unknown = options;
+  if (typeof given === 'string' && given !== '')
+    return { properties: { tabColor: { argb: given } } };
+  const colour = (given || {}) as CompatColor;
+  return colour.argb || colour.theme || colour.indexed
+    ? { properties: { tabColor: colour } }
+    : ((given || {}) as SheetOptions);
+}
+
 export interface SheetOptions {
   pageSetup?: PageSetupLike;
   headerFooter?: HeaderFooterLike;

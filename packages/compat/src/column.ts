@@ -340,7 +340,11 @@ export class Column {
     });
   }
 
-  /** Every cell of the column that holds something, or every cell down to the last. */
+  /**
+   * The column's cell on every row that holds something, or on every row
+   * down to the last. The cell itself may be empty: ExcelJS asks whether
+   * the row holds a value, not the cell (4.4.0 measured, 2027-01-02).
+   */
   eachCell(options: EachCellOptions | EachCell, callback?: EachCell): void {
     const each = callback ?? (options as EachCell);
     const opts = callback ? (options as EachCellOptions) : undefined;
@@ -350,7 +354,7 @@ export class Column {
         each(this.sheet.getCell(row, this.number), row);
       return;
     }
-    for (const [row, cell] of this.sheet.columnCells(this.number))
+    for (const [row, cell] of this.sheet.columnDown(this.number))
       each(cell, row);
   }
 }

@@ -254,6 +254,14 @@ export class WorkbookWriter {
   }
 
   /**
+   * @internal Which built-in number format a date with a time of day is
+   * given where its cell has none (`22`, the date and the time).
+   */
+  set dateTimeFormat(id: number) {
+    this.styles.dateTimeFormat = id;
+  }
+
+  /**
    * What the workbook says about itself (see {@link Workbook.properties}).
    * `docProps/core.xml` and `docProps/app.xml` are written at the close,
    * and only where something was said for them — as
