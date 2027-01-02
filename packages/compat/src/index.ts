@@ -74,7 +74,13 @@ export {
   WorksheetReader,
 } from './stream-reader';
 export type { ReaderInput } from './input';
-export type { WorkbookReaderOptionsLike } from './stream-reader';
+export type {
+  HyperlinkReader,
+  SheetLink,
+  WorkbookReaderEvent,
+  WorkbookReaderOptionsLike,
+  WorksheetReaderEvent,
+} from './stream-reader';
 export { fromCoreColor, fromCoreFont, toCoreColor, toCoreFont } from './font';
 export type { CompatColor, CompatFont } from './font';
 export { deepFreeze } from './frozen';

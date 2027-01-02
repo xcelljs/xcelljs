@@ -1,6 +1,7 @@
 import type {
   CellInput,
   CellRange,
+  Hyperlink,
   SheetReader,
   StreamedCell,
 } from '@xcelljs/core';
@@ -21,6 +22,7 @@ import { pathToOpen } from './files';
 import { bytesOf } from './input';
 import { definePending } from './pending';
 import { Range } from './range';
+import { RelationshipType } from './value-type';
 import { Workbook } from './workbook';
 
 /**
@@ -43,11 +45,14 @@ export interface WorkbookReaderOptionsLike {
   worksheets?: 'emit' | 'ignore';
   /** Only `'cache'`: the text of a cell is the text, never an index. */
   sharedStrings?: 'cache' | 'emit' | 'ignore';
-  /** `'cache'` puts a link on the cell it is for. Default `'ignore'`. */
+  /**
+   * `'cache'` puts a link on the cell it is for; `'emit'` tells the links
+   * as events, and leaves the cells without. Default `'ignore'`.
+   */
   hyperlinks?: 'cache' | 'emit' | 'ignore';
   /** `'cache'` puts the format on the cell it is for. Default `'ignore'`. */
   styles?: 'cache' | 'ignore';
-  /** Only `'ignore'`: the parts of the file are not events here. */
+  /** `'emit'` tells the parts of the file as `entry` events. */
   entries?: 'emit' | 'ignore';
 }
 
@@ -85,21 +90,43 @@ function checkOptions(options: WorkbookReaderOptionsLike): void {
   // The text of a cell is the text: the core resolves the shared strings
   // as it reads, and an index in its place would be a different value.
   said('sharedStrings', ['cache']);
-  // `'emit'` only puts them on the events, which nothing here listens
-  // to, so the rows that come out are the ones `'ignore'` gives — which
-  // is what ExcelJS gives for them too (4.4.0 measured, 2026-11-30).
   said('hyperlinks', ['cache', 'emit', 'ignore']);
   said('styles', ['cache', 'ignore']);
   said('entries', ['emit', 'ignore']);
 }
 
-export class WorkbookReader extends Emitter {
+/** What a reader was told to do with the links: what its events are. */
+type Links = NonNullable<WorkbookReaderOptionsLike['hyperlinks']>;
+
+/**
+ * What `parse()` of a workbook gives: its sheets, and their links where
+ * the reader was made with `hyperlinks: 'emit'`.
+ */
+export type WorkbookReaderEvent<L extends Links = 'emit'> =
+  | { eventType: 'worksheet'; value: WorksheetReader<L> }
+  | (L extends 'emit'
+      ? { eventType: 'hyperlinks'; value: HyperlinkReader }
+      : never);
+
+/** What `parse()` of a sheet gives: its rows, and then its links if asked. */
+export type WorksheetReaderEvent<L extends Links = 'emit'> =
+  | { eventType: 'row'; value: Row }
+  | (L extends 'emit' ? { eventType: 'hyperlink'; value: SheetLink } : never);
+
+/** Where a sheet has a link; `rId` finds it among the link's `hyperlink` events. */
+export interface SheetLink {
+  readonly ref: string;
+  /** `undefined` for a link into the workbook itself, which has no target. */
+  readonly rId: string | undefined;
+}
+
+export class WorkbookReader<L extends Links = 'ignore'> extends Emitter {
   private options: WorkbookReaderOptionsLike;
   private readonly source: Source;
 
   constructor(
     input: ReaderInput | string,
-    options: WorkbookReaderOptionsLike = {},
+    options: WorkbookReaderOptionsLike & { hyperlinks?: L } = {},
   ) {
     super();
     this.source = sourceOf(input);
@@ -108,36 +135,31 @@ export class WorkbookReader extends Emitter {
   }
 
   /** Each sheet in turn, as ExcelJS's README reads them. */
-  async *[Symbol.asyncIterator](): AsyncGenerator<WorksheetReader> {
-    yield* this.sheets(this.take());
+  async *[Symbol.asyncIterator](): AsyncGenerator<WorksheetReader<L>> {
+    for await (const { eventType, value } of this.sheets(this.take()))
+      if (eventType === 'worksheet') yield value as WorksheetReader<L>;
   }
 
   /**
    * Each sheet as an event, the way ExcelJS's `parse()` gives them:
-   * `{ eventType: 'worksheet', value }`. The bytes and the options may
-   * be given here instead of to the constructor, as ExcelJS takes them.
+   * `{ eventType: 'worksheet', value }`, and with `hyperlinks: 'emit'`
+   * `{ eventType: 'hyperlinks', value }` after a sheet that links
+   * anywhere. The bytes and the options may be given here instead of to
+   * the constructor, as ExcelJS takes them.
    */
   async *parse(
     input?: ReaderInput | string,
     options?: WorkbookReaderOptionsLike,
-  ): AsyncGenerator<{ eventType: 'worksheet'; value: WorksheetReader }> {
-    const reading = this.take(input, options);
-    // The events compat does not give are said, not left out: a
-    // listener waiting for one would wait for ever.
-    for (const name of ['hyperlinks', 'entries'] as const)
-      if (reading.options[name] === 'emit')
-        throw new XcellError(
-          `@xcelljs/compat does not give the \`${name === 'entries' ? 'entry' : 'hyperlinks'}\` events \`${name}: 'emit'\` asks for; read them off the sheet instead (see https://xcelljs.github.io/xcelljs/migration)`,
-        );
-    for await (const value of this.sheets(reading))
-      yield { eventType: 'worksheet', value };
+  ): AsyncGenerator<WorkbookReaderEvent<L>> {
+    for await (const event of this.sheets(this.take(input, options)))
+      yield event as WorkbookReaderEvent<L>;
   }
 
   /**
    * Reads the whole workbook, telling the listeners as it goes:
    * `worksheet` for each sheet (its rows are read right after, so a
-   * `row` listener goes on it there and then), then `end` and
-   * `finished`. A read that throws is told as `error`, as ExcelJS
+   * `row` listener goes on it there and then), `hyperlinks` and `entry`
+   * where the options ask for them, then `end` and `finished`. A read that throws is told as `error`, as ExcelJS
    * tells it.
    */
   async read(
@@ -145,9 +167,12 @@ export class WorkbookReader extends Emitter {
     options?: WorkbookReaderOptionsLike,
   ): Promise<void> {
     try {
-      for await (const { eventType, value } of this.parse(input, options)) {
+      for await (const { eventType, value } of this.sheets(
+        this.take(input, options),
+      )) {
         this.emit(eventType, value);
-        await value.read();
+        // The links are read by whoever asked for them, as in ExcelJS.
+        if (eventType === 'worksheet') await value.read();
       }
       this.emit('end');
       this.emit('finished');
@@ -190,14 +215,82 @@ export class WorkbookReader extends Emitter {
     source: Source;
     options: WorkbookReaderOptionsLike;
     held: Workbook;
-  }): AsyncGenerator<WorksheetReader> {
-    if (reading.options.worksheets === 'ignore') return;
+  }): AsyncGenerator<WorkbookReaderEvent> {
+    const { options, held } = reading;
+    const entry = (value: { type: string; id?: string }) => {
+      if (options.entries === 'emit') this.emit('entry', value);
+    };
     const core = await CoreWorkbookReader.open(
       await bytesOf(await reading.source()),
     );
-    for (const sheet of core.sheets)
-      yield new WorksheetReader(this, sheet, reading.options, reading.held);
+    // ExcelJS tells them as the archive happens to hold them; here they
+    // come in the order they are read.
+    for (const type of ['workbook', 'shared-strings', 'styles'])
+      entry({ type });
+    for (const sheet of core.sheets) {
+      const id = String(sheet.id);
+      entry({ type: 'worksheet', id });
+      if (options.worksheets !== 'ignore')
+        yield {
+          eventType: 'worksheet',
+          value: new WorksheetReader<'emit'>(this, sheet, options, held),
+        };
+      if (options.hyperlinks !== 'emit') continue;
+      const links = new HyperlinkReader(this, sheet);
+      if (!(await links.any())) continue;
+      entry({ type: 'hyperlinks', id });
+      yield { eventType: 'hyperlinks', value: links };
+    }
   }
+}
+
+/**
+ * The places outside the workbook one sheet links to, as the
+ * `hyperlinks` event gives them: `read()` tells each as `hyperlink`.
+ */
+export class HyperlinkReader extends Emitter {
+  /** @internal */
+  constructor(
+    readonly workbook: WorkbookReader<Links>,
+    private readonly core: SheetReader,
+  ) {
+    super();
+  }
+
+  /** The id of the sheet whose links these are. */
+  get id(): number {
+    return this.core.id;
+  }
+
+  /** @internal Whether the sheet links anywhere outside the workbook. */
+  async any(): Promise<boolean> {
+    return (await linksOf(this.core)).some(({ rId }) => rId !== undefined);
+  }
+
+  /** Tells each link's target as `hyperlink`, then `finished`. */
+  async read(): Promise<void> {
+    for (const { rId, url } of await linksOf(this.core))
+      if (rId !== undefined)
+        this.emit('hyperlink', {
+          type: RelationshipType.Hyperlink,
+          rId,
+          target: url,
+          targetMode: 'External',
+        });
+    this.emit('finished');
+  }
+}
+
+/**
+ * A sheet's links, each that leads outside under an id of this reading's
+ * own: the file's ids join two parts nobody sees here.
+ */
+async function linksOf(sheet: SheetReader): Promise<(SheetLink & Hyperlink)[]> {
+  let external = 0;
+  return (await sheet.info()).hyperlinks.map((link) => ({
+    ...link,
+    rId: link.url === undefined ? undefined : `rId${++external}`,
+  }));
 }
 
 /** What is to be read, opened when the reading begins. */
@@ -215,10 +308,10 @@ function sourceOf(input: ReaderInput | string): Source {
 }
 
 /** One sheet of a streaming read: its name, and its rows as they come. */
-export class WorksheetReader extends Emitter {
+export class WorksheetReader<L extends Links = 'ignore'> extends Emitter {
   /** @internal */
   constructor(
-    private readonly owner: WorkbookReader,
+    private readonly owner: WorkbookReader<Links>,
     private readonly core: SheetReader,
     private readonly options: WorkbookReaderOptionsLike,
     /** The workbook this read holds its rows in, shared by its sheets. */
@@ -227,7 +320,7 @@ export class WorksheetReader extends Emitter {
     super();
   }
 
-  get workbook(): WorkbookReader {
+  get workbook(): WorkbookReader<Links> {
     return this.owner;
   }
 
@@ -337,11 +430,13 @@ export class WorksheetReader extends Emitter {
   /** Each row in turn. The row before is let go of as the next one comes. */
   async *[Symbol.asyncIterator](): AsyncGenerator<Row> {
     for await (const events of this.parse())
-      for (const { value } of events) yield value;
+      for (const { eventType, value } of events)
+        if (eventType === 'row') yield value;
   }
 
   /**
-   * Reads the sheet, telling the listeners: `row` for each row, then
+   * Reads the sheet, telling the listeners: `row` for each row,
+   * `hyperlink` for each link with `hyperlinks: 'emit'`, then
    * `finished`. A read that throws is told as `error`, as ExcelJS
    * tells it.
    */
@@ -359,9 +454,10 @@ export class WorksheetReader extends Emitter {
    * The rows as events, the way ExcelJS's `parse()` gives them: a
    * **list** of `{ eventType: 'row', value }` each time. ExcelJS puts
    * in one list the rows one chunk of the file held; compat gives one
-   * row at a time, since that is what it holds.
+   * row at a time, since that is what it holds. With `hyperlinks:
+   * 'emit'` a list of `{ eventType: 'hyperlink', value }` comes last.
    */
-  async *parse(): AsyncGenerator<{ eventType: 'row'; value: Row }[]> {
+  async *parse(): AsyncGenerator<WorksheetReaderEvent<L>[]> {
     // The row being looked at is held in a sheet of its own (see
     // {@link held}). A row the sheet before handed out says it is gone
     // rather than reading as a row of this one: the sheet is armed with
@@ -462,6 +558,12 @@ export class WorksheetReader extends Emitter {
       yield [{ eventType: 'row', value: sheet.getRow(streamed.number) }];
     }
     if (last > 0) sheet.releaseRow(last);
+    if (this.options.hyperlinks !== 'emit') return;
+    const told = (await linksOf(this.core)).map(({ ref, rId }) => ({
+      eventType: 'hyperlink' as const,
+      value: { ref, rId },
+    }));
+    if (told.length > 0) yield told as WorksheetReaderEvent<L>[];
   }
 }
 

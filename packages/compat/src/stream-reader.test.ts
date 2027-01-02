@@ -61,9 +61,6 @@ describe('the streaming reader surface', () => {
     expect(() => new WorkbookReader(bytes, { sharedStrings: 'emit' })).toThrow(
       /sharedStrings: 'emit'/,
     );
-    // `'emit'` puts them on the events instead, which nothing here
-    // listens to: the rows are the ones `'ignore'` gives, as they are in
-    // ExcelJS, so the option bag everyone copies is taken as it stands.
     expect(
       () => new WorkbookReader(bytes, { hyperlinks: 'emit', entries: 'emit' }),
     ).not.toThrow();

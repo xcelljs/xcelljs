@@ -3,7 +3,7 @@
  * the same file (measured 2026-11-30).
  */
 import type { Row } from './row';
-import type { WorksheetReader } from './stream-reader';
+import type { HyperlinkReader, WorksheetReader } from './stream-reader';
 
 import { describe, expect, it } from 'vitest';
 
@@ -543,24 +543,79 @@ describe('reading a workbook row by row', () => {
     expect(bold).toEqual([true, true]);
   });
 
-  it('says what the events cannot tell, and tells what went wrong', async () => {
+  it('tells the links and the parts of the file as events', async () => {
+    const wb = new Workbook();
+    const ws = wb.addWorksheet('S');
+    ws.getCell('A1').value = { text: 'in', hyperlink: "#'T'!A1" };
+    ws.getCell('A2').value = { text: 'out', hyperlink: 'https://a.example/' };
+    wb.addWorksheet('T').getCell('A1').value = 1;
+    const bytes = new Uint8Array(await wb.xlsx.writeBuffer());
+    const target = {
+      type: 7,
+      rId: 'rId1',
+      target: 'https://a.example/',
+      targetMode: 'External',
+    };
+    const options = { hyperlinks: 'emit', entries: 'emit' } as const;
+
+    const told: unknown[] = [];
+    const reader = new stream.xlsx.WorkbookReader(bytes, options);
+    reader.on('entry', (entry) => told.push(entry));
+    reader.on('worksheet', (sheet: WorksheetReader) => {
+      sheet.on('row', (row: Row) => told.push(row.number));
+      sheet.on('hyperlink', (link) => told.push(link));
+    });
+    reader.on('hyperlinks', (links: HyperlinkReader) => {
+      expect(links.workbook).toBe(reader);
+      links.on('hyperlink', (link: object) => told.push([links.id, link]));
+      links.on('finished', () => told.push('read'));
+      void links.read();
+    });
+    await reader.read();
+    await new Promise((done) => setTimeout(done));
+    expect(told.filter((one) => !Array.isArray(one) && one !== 'read')).toEqual(
+      [
+        { type: 'workbook' },
+        { type: 'shared-strings' },
+        { type: 'styles' },
+        { type: 'worksheet', id: '1' },
+        1,
+        2,
+        { ref: 'A1', rId: undefined },
+        { ref: 'A2', rId: 'rId1' },
+        { type: 'hyperlinks', id: '1' },
+        { type: 'worksheet', id: '2' },
+        1,
+      ],
+    );
+    expect(told).toContainEqual([1, target]);
+    expect(told).toContain('read');
+
+    // One by one, with the links alone, and by the sheets alone.
+    const kinds = async (more: object) => {
+      const seen: string[] = [];
+      const parsing = new stream.xlsx.WorkbookReader(bytes, more);
+      for await (const { eventType, value } of parsing.parse())
+        seen.push(`${eventType} ${value.id}`);
+      return seen;
+    };
+    expect(await kinds({ hyperlinks: 'emit' })).toEqual([
+      'worksheet 1',
+      'hyperlinks 1',
+      'worksheet 2',
+    ]);
+    expect(await kinds({ ...options, worksheets: 'ignore' })).toEqual([
+      'hyperlinks 1',
+    ]);
+    const rows: unknown[] = [];
+    for await (const sheet of new stream.xlsx.WorkbookReader(bytes, options))
+      for await (const row of sheet) rows.push(row.getCell(1).value);
+    // The cells are left without their links, as in ExcelJS.
+    expect(rows).toEqual(['in', 'out', 1]);
+  });
+
+  it('tells what went wrong', async () => {
     const bytes = await written();
-    // ExcelJS puts the links and the parts of the file on events of
-    // their own; compat gives neither, so it says so rather than
-    // leaving a listener waiting.
-    for (const [options, says] of [
-      [{ hyperlinks: 'emit' }, /`hyperlinks` events/],
-      [{ entries: 'emit' }, /`entry` events/],
-    ] as const) {
-      const asking = new stream.xlsx.WorkbookReader(bytes, options);
-      // Reading them one by one is what ExcelJS's own iterator does
-      // with those events, so that way is left alone.
-      expect((await readAll(bytes, options)).length).toBeGreaterThan(0);
-      let said: unknown;
-      asking.on('error', (error: Error) => (said = error.message));
-      await asking.read();
-      expect(said).toMatch(says);
-    }
     // A sheet that cannot be read through says so on the sheet, and
     // the workbook hears it because nothing else is listening there.
     const torn = repack(bytes, {
