@@ -656,6 +656,17 @@ describe('worksheet edits', () => {
     expect(xml).toContain('<dimension ref="A1"/>');
   });
 
+  it('lets rows move past the pictures of a header', () => {
+    const blockers = (after: string) =>
+      WorksheetPart.parse(
+        sheet('<row r="1"/>', undefined, after),
+        context(),
+      ).structureBlockers();
+    // They stand on the page, and not at any cell.
+    expect(blockers('<legacyDrawingHF r:id="rId1"/>')).toEqual([]);
+    expect(blockers('<customSheetViews/>')).not.toEqual([]);
+  });
+
   it('refuses to overwrite or delete a shared formula anchor', () => {
     const part = WorksheetPart.parse(
       sheet(

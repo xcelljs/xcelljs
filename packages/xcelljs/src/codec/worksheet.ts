@@ -363,6 +363,8 @@ const FOLLOWS_ROWS = new Set([
   'tableParts',
   'drawing',
   'legacyDrawing',
+  // The pictures of a header or footer, which stand on the page.
+  'legacyDrawingHF',
   'printOptions',
   'pageMargins',
   'pageSetup',

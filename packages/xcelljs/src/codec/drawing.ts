@@ -399,8 +399,17 @@ export class SheetDrawing {
     } catch {
       return;
     }
+    if (node.open === node.close) {
+      // An empty drawing, which Google Sheets gives every sheet: written
+      // as two tags, so there is somewhere to put what is added. The part
+      // itself is written anew only once something is.
+      const { end } = node.open;
+      const slash = text.lastIndexOf('/', end);
+      this.read(`${text.slice(0, slash)}></${node.name}>${text.slice(end)}`);
+      return;
+    }
     const root = enter(new Map(), node);
-    if (localIn(root, NS_XDR) !== 'wsDr' || node.open === node.close) return;
+    if (localIn(root, NS_XDR) !== 'wsDr') return;
     this.text = text;
     this.root = root;
     for (const child of children(root)) {
