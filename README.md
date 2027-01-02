@@ -39,6 +39,7 @@ and a codemod makes that change for you. See [Moving from ExcelJS](apps/docs/mig
 | In a browser, gzipped                                 | **158 KB** (read, edit, write) | 249 KB         |
 | Streaming a million rows out                          | **8.7 s**, 193 MB of memory    | 18.5 s, 674 MB |
 | Streaming a million rows in                           | **8.7 s**, 172 MB of memory    | 12.0 s, 341 MB |
+| Streaming 100,000 rows out, no dates or formats       | 0.76 s, 109 MB of memory       | 0.80 s, 164 MB |
 | Changing 20 cells of a styled workbook                | **147 ms**                     | 262 ms         |
 | Building a styled workbook from nothing               | 175 ms                         | 165 ms         |
 

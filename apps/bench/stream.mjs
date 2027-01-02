@@ -5,6 +5,7 @@
 //   pnpm --filter @xcelljs/core build
 //   pnpm --filter @xcelljs/bench stream            # 100k, 500k, 1M
 //   pnpm --filter @xcelljs/bench stream 200000     # one size
+//   pnpm --filter @xcelljs/bench stream 200000 --plain   # no dates, no formats
 //
 // Each size runs in its own process so RSS is not carried over.
 import { execFileSync } from 'node:child_process';
@@ -23,7 +24,7 @@ import { fileURLToPath } from 'node:url';
 const here = fileURLToPath(import.meta.url);
 const mb = (bytes) => `${(bytes / 1024 / 1024).toFixed(1)} MB`;
 
-async function run(rows, sharedStrings) {
+async function run(rows, sharedStrings, plain) {
   const { WorkbookReader, WorkbookWriter } = await import('@xcelljs/core');
   const dir = mkdtempSync(join(tmpdir(), 'xcelljs-bench-'));
   const path = join(dir, 'out.xlsx');
@@ -50,24 +51,28 @@ async function run(rows, sharedStrings) {
     const bold = { font: { bold: true } };
     for (let i = 1; i <= rows; i++) {
       await ws.addRow([
-        { value: `row ${i}`, style: i === 1 ? bold : undefined },
+        plain
+          ? `row ${i}`
+          : { value: `row ${i}`, style: i === 1 ? bold : undefined },
         i,
         i * 1.5,
         i % 2 === 0,
         `name ${i % 1000}`,
         i * 3,
-        {
-          kind: 'date',
-          value: {
-            year: 2026,
-            month: 1 + (i % 12),
-            day: 1 + (i % 28),
-            hour: 0,
-            minute: 0,
-            second: 0,
-            millisecond: 0,
-          },
-        },
+        plain
+          ? 1 + (i % 366)
+          : {
+              kind: 'date',
+              value: {
+                year: 2026,
+                month: 1 + (i % 12),
+                day: 1 + (i % 28),
+                hour: 0,
+                minute: 0,
+                second: 0,
+                millisecond: 0,
+              },
+            },
         `category ${i % 7}`,
         i / 7,
         `note ${i}`,
@@ -114,11 +119,15 @@ async function run(rows, sharedStrings) {
   }
 }
 
-const [arg, mode] = process.argv.slice(2);
+const plain = process.argv.includes('--plain');
+const [arg, mode] = process.argv
+  .slice(2)
+  .filter((given) => given !== '--plain');
 if (arg === '--child') {
   const result = await run(
     Number(mode.split(':')[0]),
     mode.split(':')[1] === 'sst',
+    plain,
   );
   process.stdout.write(JSON.stringify(result));
 } else {
@@ -137,6 +146,7 @@ if (arg === '--child') {
           here,
           '--child',
           `${rows}:${sharedStrings ? 'sst' : 'inline'}`,
+          ...(plain ? ['--plain'] : []),
         ],
         {
           encoding: 'utf8',

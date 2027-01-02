@@ -7,6 +7,7 @@
 //   pnpm --filter @xcelljs/bench compare               # 100k, 500k, 1M
 //   pnpm --filter @xcelljs/bench compare 200000        # one size
 //   pnpm --filter @xcelljs/bench compare 200000 1      # once, not 3 times
+//   pnpm --filter @xcelljs/bench compare 100000 --plain  # no dates, no formats
 //
 // Every measurement runs in its own process, so peak RSS (the OS high-water
 // mark) belongs to that one run. Time and peak RSS are medians of the
@@ -38,6 +39,9 @@ import {
 const here = fileURLToPath(import.meta.url);
 const COLUMNS = 10;
 
+/** With `--plain`, no dates and no formats: a number stands for the date. */
+let plain = process.argv.includes('--plain');
+
 /** Row i as plain values; each writer adapts dates to its own API. */
 function values(i) {
   return [
@@ -47,7 +51,9 @@ function values(i) {
     i % 2 === 0,
     `name ${i % 1000}`,
     i * 3,
-    { year: 2026, month: 1 + (i % 12), day: 1 + (i % 28) },
+    plain
+      ? 1 + (i % 366)
+      : { year: 2026, month: 1 + (i % 12), day: 1 + (i % 28) },
     `category ${i % 7}`,
     i / 7,
     `note ${i}`,
@@ -86,12 +92,14 @@ const writers = {
     const bold = { font: { bold: true } };
     for (let i = 1; i <= rows; i++) {
       const row = values(i);
-      row[0] = { value: row[0], style: i === 1 ? bold : undefined };
-      const d = row[6];
-      row[6] = {
-        kind: 'date',
-        value: { ...d, hour: 0, minute: 0, second: 0, millisecond: 0 },
-      };
+      if (!plain) {
+        row[0] = { value: row[0], style: i === 1 ? bold : undefined };
+        const d = row[6];
+        row[6] = {
+          kind: 'date',
+          value: { ...d, hour: 0, minute: 0, second: 0, millisecond: 0 },
+        };
+      }
       await ws.addRow(row);
       live.sample(i);
     }
@@ -105,18 +113,22 @@ const writers = {
     const live = liveHeap();
     const wb = new ExcelJS.stream.xlsx.WorkbookWriter({
       filename: path,
-      useStyles: true,
+      // What ExcelJS does unless it is asked, and much the faster way.
+      useStyles: !plain,
       useSharedStrings: sharedStrings,
     });
     const ws = wb.addWorksheet('Data');
     for (let i = 1; i <= rows; i++) {
       const row = values(i);
-      const d = row[6];
-      row[6] = new Date(Date.UTC(d.year, d.month - 1, d.day));
-      const added = ws.addRow(row);
-      added.getCell(7).numFmt = 'yyyy-mm-dd';
-      if (i === 1) added.getCell(1).font = { bold: true };
-      added.commit();
+      if (plain) ws.addRow(row).commit();
+      else {
+        const d = row[6];
+        row[6] = new Date(Date.UTC(d.year, d.month - 1, d.day));
+        const added = ws.addRow(row);
+        added.getCell(7).numFmt = 'yyyy-mm-dd';
+        if (i === 1) added.getCell(1).font = { bold: true };
+        added.commit();
+      }
       live.sample(i);
     }
     ws.commit();
@@ -147,7 +159,7 @@ const readers = {
     const live = liveHeap();
     const reader = new ExcelJS.stream.xlsx.WorkbookReader(path, {
       sharedStrings: 'cache',
-      styles: 'cache',
+      styles: plain ? 'ignore' : 'cache',
       hyperlinks: 'ignore',
       worksheets: 'emit',
     });
@@ -166,7 +178,8 @@ const readers = {
   },
 };
 
-async function child([lib, phase, rows, mode, path, watch]) {
+async function child([lib, phase, rows, mode, path, kind, watch]) {
+  plain = kind === 'plain';
   watching = watch === 'heap';
   const start = performance.now();
   let result;
@@ -190,16 +203,26 @@ async function child([lib, phase, rows, mode, path, watch]) {
   };
 }
 
-const seconds = (ms) => `${(ms / 1000).toFixed(1)} s`;
+const seconds = (ms) => `${(ms / 1000).toFixed(plain ? 2 : 1)} s`;
 
 /** One job by both libraries: the medians, and the heap run after them. */
 function measure(repeats, phase, rows, mode, pathOf) {
   const runs = { xcelljs: [], exceljs: [] };
+  const kind = plain ? 'plain' : 'mixed';
   for (let i = 0; i < repeats; i++)
     for (const lib of LIBRARIES)
-      runs[lib].push(spawn(here, lib, phase, rows, mode, pathOf(lib)));
+      runs[lib].push(spawn(here, lib, phase, rows, mode, pathOf(lib), kind));
   return LIBRARIES.map((lib) => {
-    const { live } = spawn(here, lib, phase, rows, mode, pathOf(lib), 'heap');
+    const { live } = spawn(
+      here,
+      lib,
+      phase,
+      rows,
+      mode,
+      pathOf(lib),
+      kind,
+      'heap',
+    );
     const times = runs[lib].map((run) => run.ms);
     return {
       lib,
@@ -213,7 +236,9 @@ function measure(repeats, phase, rows, mode, pathOf) {
   });
 }
 
-const [arg, ...rest] = process.argv.slice(2);
+const [arg, ...rest] = process.argv
+  .slice(2)
+  .filter((given) => given !== '--plain');
 if (arg === '--child') {
   answer(await child(rest));
 } else {
@@ -259,7 +284,9 @@ if (arg === '--child') {
   }
   const measured = ['time', 'spread', 'peak RSS', 'live heap'];
   console.log(`${machine()}, median of ${repeats}`);
-  console.log(`\nStreaming write (${COLUMNS} columns)\n`);
+  console.log(
+    `\nStreaming write (${COLUMNS} columns${plain ? ', no dates or formats' : ''})\n`,
+  );
   console.log(
     table(['rows', 'strings', 'library', 'file', ...measured], writes),
   );
