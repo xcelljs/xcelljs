@@ -289,7 +289,8 @@ compat으로 시작한 뒤 원하는 시점에 xcelljs 코어로 옮겨 갈 수 
 
 `xcell-codemod --native src`는 양쪽에서 의미가 완전히 같은 호출(`new Workbook()`, `addWorksheet`, 이름으로 찾는
 `getWorksheet`, `xlsx.writeBuffer()`)을 자동으로 바꿔 줍니다. 그 밖의 API를 사용하는 파일은 compat을 그대로
-쓰도록 남겨 두고 해당 위치를 알려 줍니다.
+쓰도록 남겨 두고 해당 위치를 알려 줍니다. 이때 저장 결과는 Node.js에서도 `Uint8Array`이므로, `Buffer`의 기능이
+필요하면 `Buffer.from(bytes)`로 바꾸세요.
 
 가장 큰 차이는 셀입니다. 코어에서는 셀 값을 종류가 표시된 객체(`{ kind: 'number', value: 3 }`)로 읽고, 날짜를
 쓸 때 시간대를 지정해야 하며, 스타일을 대입하면 기존 스타일에 병합됩니다. 자세한 내용은

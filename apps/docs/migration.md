@@ -318,7 +318,8 @@ workbook and the sheet of the core, so code can move a sheet at a time.
 `xcell-codemod --native src` rewrites the few calls that mean exactly the same on both
 sides (`new Workbook()`, `addWorksheet`, `getWorksheet` with a name,
 `xlsx.writeBuffer()`). A file with any other use stays on compat, and the places are
-listed.
+listed. The bytes are then a `Uint8Array` in Node.js too: for what only a `Buffer` does,
+write `Buffer.from(bytes)`.
 
 Cells are what differs most: the core reads a value as a tagged object
 (`{ kind: 'number', value: 3 }`), takes dates only together with a time zone, and
