@@ -26,19 +26,11 @@ describe('README: Create a Workbook, Add a Worksheet', () => {
 
   it('runs the options the second parameter takes', () => {
     const workbook = new ExcelJS.Workbook();
-    // create a sheet with red tab colour. The README writes `FFC0000`,
-    // which is seven hex digits and so no colour at all: Excel reads the
-    // last six of them (`FC0000`, 16.115.2 measured 2026-12-03) and
-    // ExcelJS writes it out as it stands. compat refuses it the way it
-    // refuses every other hex that is not six or eight digits, so the
-    // colour here is the eight-digit one (apps/docs/migration.md).
-    expect(() =>
-      workbook.addWorksheet('Red', {
-        properties: { tabColor: { argb: 'FFC0000' } },
-      }),
-    ).toThrow(/invalid color/);
+    // create a sheet with red tab colour. The README writes seven hex
+    // digits, which Excel reads the last six of (`FC0000`, 16.115.2
+    // measured 2026-12-03), and so does compat (apps/docs/migration.md).
     const sheet = workbook.addWorksheet('My Sheet', {
-      properties: { tabColor: { argb: 'FFFC0000' } },
+      properties: { tabColor: { argb: 'FFC0000' } },
     });
     expect(sheet.properties.tabColor).toEqual({ argb: 'FFFC0000' });
   });

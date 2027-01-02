@@ -200,7 +200,8 @@ a formula with a parenthesis, a bracket or a quote left open.
 - **The first cell of a shared formula cannot be given another formula or a value** while
   other cells read it. ExcelJS takes the write and then fails to save the workbook.
 - **A colour has eight digits**, as in the file: `argb: 'FF0000'` is written, and reads,
-  as `FFFF0000`.
+  as `FFFF0000`. So is the `FFC0000` of ExcelJS's README, as `FFFC0000`, which is what
+  Excel shows for it. Anything else, a name such as `red` too, is refused.
 - **A control character in a text stays.** ExcelJS takes it out.
 - **The rows of a table stay in place when its header row goes.** ExcelJS moves them up
   by one.

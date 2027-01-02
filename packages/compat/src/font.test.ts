@@ -5,6 +5,9 @@ import { fromCoreColor, fromCoreFont, toCoreColor, toCoreFont } from './font';
 describe('colours', () => {
   it('renames the hex form both ways', () => {
     expect(toCoreColor({ argb: 'FF00FF00' })).toEqual({ rgb: 'FF00FF00' });
+    // Seven digits are the last six, as Excel shows them.
+    expect(toCoreColor({ argb: 'FFC0000' })).toEqual({ rgb: 'FFFC0000' });
+    expect(toCoreColor({ argb: '#FF0000' })).toEqual({ rgb: '#FF0000' });
     expect(toCoreColor({ theme: 1, tint: -0.25 })).toEqual({
       theme: 1,
       tint: -0.25,
