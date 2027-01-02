@@ -128,18 +128,18 @@ ExcelJS 4.4.0이 자기 자신을 검증하는 데 쓰는 테스트 가운데 20
 
 **멤버.** 값을 읽거나 대입하면 오류가 발생합니다.
 
-| 대상                 | 멤버                                                                                                                                    | 대안                                                                 |
-| -------------------- | --------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------- |
-| 워크북               | `model`·`media` 대입, `clearThemes`                                                                                                     | 필요한 속성만 수정하고 이미지는 `addImage`로 추가                    |
-| 행                   | `destroy`, `getCellEx`                                                                                                                  | `ws.spliceRows`, `getCell`                                           |
-| 셀                   | `destroy`, `unmerge`                                                                                                                    | `value`에 `null` 대입. 병합 해제는 `ws.unMergeCells`                 |
-| `ws.pageSetup`       | `rowBreaks`, `colBreaks`                                                                                                                | `row.addPageBreak()`                                                 |
-| `wb.definedNames`    | `getMatrix`, `normaliseMatrix`                                                                                                          | `getRanges`, `forEach`                                               |
-| 표                   | `cacheState`, `store`, `load`, `validate`. `ref`, `tableRef`, `displayName`, `model` 대입                                               | `commit()`과 행·열·이름 관련 멤버. 표의 위치는 바꿀 수 없음          |
-| 표의 열              | `style` 대입                                                                                                                            | `addTable`에서 열의 `style` 지정                                     |
-| 스트리밍 쓰기        | `addStyles`, `addThemes`, `addOfficeRels`, `addContentTypes`, `addApp`, `addCore`, `addSharedStrings`, `addWorkbookRels`, `addWorkbook` | 호출할 필요 없음. ExcelJS가 `commit()` 과정에서 내부적으로 쓰는 멤버 |
-| 스트리밍 쓰기의 시트 | `destroy`, `model`, `stream`                                                                                                            | `commit()`                                                           |
-| 스트리밍 읽기        | `styles`, 그 시트의 `destroy`                                                                                                           | 셀의 스타일(`styles: 'cache'`)                                       |
+| 대상                 | 멤버                                                                                                                                               | 대안                                                                 |
+| -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------- |
+| 워크북               | `model`·`media` 대입, `clearThemes`                                                                                                                | 필요한 속성만 수정하고 이미지는 `addImage`로 추가                    |
+| 행                   | `destroy`, `getCellEx`                                                                                                                             | `ws.spliceRows`, `getCell`                                           |
+| 셀                   | `destroy`, `unmerge`                                                                                                                               | `value`에 `null` 대입. 병합 해제는 `ws.unMergeCells`                 |
+| `ws.pageSetup`       | `rowBreaks`, `colBreaks`                                                                                                                           | `row.addPageBreak()`                                                 |
+| `wb.definedNames`    | `getMatrix`, `normaliseMatrix`                                                                                                                     | `getRanges`, `forEach`                                               |
+| 표                   | `cacheState`, `store`, `load`, `validate`. `ref`, `tableRef`, `displayName`, `model` 대입. ExcelJS가 저장하지 않는 `rows`, `columns`, `style` 대입 | `commit()`과 행·열·이름·스타일 관련 멤버. 표의 위치는 바꿀 수 없음   |
+| 표의 열              | `style` 대입                                                                                                                                       | `addTable`에서 열의 `style` 지정                                     |
+| 스트리밍 쓰기        | `addStyles`, `addThemes`, `addOfficeRels`, `addContentTypes`, `addApp`, `addCore`, `addSharedStrings`, `addWorkbookRels`, `addWorkbook`            | 호출할 필요 없음. ExcelJS가 `commit()` 과정에서 내부적으로 쓰는 멤버 |
+| 스트리밍 쓰기의 시트 | `destroy`, `model`, `stream`                                                                                                                       | `commit()`                                                           |
+| 스트리밍 읽기        | `styles`, 그 시트의 `destroy`                                                                                                                      | 셀의 스타일(`styles: 'cache'`)                                       |
 
 **옵션과 값.** 다음도 지원하지 않습니다.
 

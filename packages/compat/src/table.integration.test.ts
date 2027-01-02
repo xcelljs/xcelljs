@@ -2840,6 +2840,32 @@ describe('a table on a sheet', () => {
   });
 });
 
+describe('what the types of ExcelJS declare on a table', () => {
+  it('reads as `undefined`, and turns an assignment down', () => {
+    const ws = new Workbook().addWorksheet('S');
+    const table = ws.addTable({
+      name: 'T',
+      ref: 'A1',
+      columns: [{ name: 'a' }],
+      rows: [[1]],
+    });
+    for (const [name, instead] of [
+      ['rows', /cannot change `rows` on a table.*`addRow`/u],
+      ['columns', /cannot change `columns` on a table.*`addColumn`/u],
+      ['style', /cannot change `style` on a table.*`theme`/u],
+    ] as const) {
+      expect(Reflect.get(table, name)).toBeUndefined();
+      expect(() => Reflect.set(table, name, [])).toThrow(instead);
+    }
+    // And what changes them goes on working.
+    table.theme = 'TableStyleLight1';
+    table.addRow([2]);
+    table.commit();
+    expect(table.model.style.theme).toBe('TableStyleLight1');
+    expect(ws.getCell('A3').value).toBe(2);
+  });
+});
+
 describe("a table column's totals row", () => {
   /** A table with a totals row, labelled as ExcelJS labels its first column. */
   const totalled = (): Workbook => {

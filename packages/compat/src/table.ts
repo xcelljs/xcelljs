@@ -887,7 +887,7 @@ export class Table {
    * {@link TableColumn} handed out earlier still names its own column
    * once others have come and gone around it, as ExcelJS's does.
    */
-  private columns: PendingColumn[] | undefined;
+  private changedColumns: PendingColumn[] | undefined;
   /** The name waiting for `commit()`, where one was given. */
   private renameTo: string | undefined;
   /**
@@ -1108,7 +1108,7 @@ export class Table {
   }
 
   /** The rows to change, read off the sheet the first time one is. */
-  private get rows(): CompatCellValue[][] {
+  private get changedRows(): CompatCellValue[][] {
     this.check();
     if (!this.pending) {
       this.stamp = this.sheet.tableStamp(this.tableName);
@@ -1126,7 +1126,7 @@ export class Table {
     if (!Array.isArray(given))
       throw new XcellError('a table row needs an array of values');
     const values = given as CompatCellValue[];
-    const rows = this.rows;
+    const rows = this.changedRows;
     if (rowNumber === undefined) rows.push([...values]);
     else {
       // Past the last row is at the end, as in ExcelJS.
@@ -1141,7 +1141,7 @@ export class Table {
    * sheet is not touched until `commit()`.
    */
   removeRows(rowIndex: number, count = 1): void {
-    const rows = this.rows;
+    const rows = this.changedRows;
     checkIndex(rowIndex, rows.length - 1, 'rowIndex');
     if (!Number.isInteger(count) || count < 1)
       throw new XcellError(`count must be a whole number from 1, not ${count}`);
@@ -1158,12 +1158,12 @@ export class Table {
     this.check();
     const held = this.model.columns.map((column) => column.name);
     if (
-      this.columns === undefined ||
+      this.changedColumns === undefined ||
       (this.stamp === undefined &&
-        (this.columns.length !== held.length ||
-          this.columns.some((column, at) => column.name !== held[at])))
+        (this.changedColumns.length !== held.length ||
+          this.changedColumns.some((column, at) => column.name !== held[at])))
     )
-      this.columns = held.map((name, at) => ({
+      this.changedColumns = held.map((name, at) => ({
         name,
         was: at,
         put: undefined,
@@ -1172,7 +1172,7 @@ export class Table {
         button: undefined,
         result: undefined,
       }));
-    return this.columns;
+    return this.changedColumns;
   }
 
   /** The column names as they will be once the waiting changes have run. */
@@ -1196,7 +1196,7 @@ export class Table {
     const values = given as readonly CompatCellValue[];
     // The rows are read first, so a row changed after this one still
     // has a value for every column.
-    void this.rows;
+    void this.changedRows;
     const names = this.names;
     // Past the last column is at the end, as in ExcelJS.
     const at = Math.min(index ?? names.length, names.length);
@@ -1241,7 +1241,7 @@ export class Table {
    * is not touched until `commit()`.
    */
   removeColumns(index: number, count = 1): void {
-    void this.rows;
+    void this.changedRows;
     const names = this.names;
     checkIndex(index, names.length - 1, 'index');
     if (!Number.isInteger(count) || count < 1)
@@ -1298,7 +1298,7 @@ export class Table {
    */
   commit(): void {
     this.check();
-    const columns = this.columns;
+    const columns = this.changedColumns;
     const renames =
       columns === undefined
         ? []
@@ -1607,7 +1607,7 @@ export class Table {
       throw new XcellError(
         `a table's theme must be the name of a built-in style or null, not ${JSON.stringify(to)}`,
       );
-    this.style('theme', to);
+    this.draw('theme', to);
   }
 
   get showFirstColumn(): boolean {
@@ -1615,7 +1615,7 @@ export class Table {
   }
 
   set showFirstColumn(to: boolean) {
-    this.style('showFirstColumn', flag('showFirstColumn', to));
+    this.draw('showFirstColumn', flag('showFirstColumn', to));
   }
 
   get showLastColumn(): boolean {
@@ -1623,7 +1623,7 @@ export class Table {
   }
 
   set showLastColumn(to: boolean) {
-    this.style('showLastColumn', flag('showLastColumn', to));
+    this.draw('showLastColumn', flag('showLastColumn', to));
   }
 
   get showRowStripes(): boolean {
@@ -1631,7 +1631,7 @@ export class Table {
   }
 
   set showRowStripes(to: boolean) {
-    this.style('showRowStripes', flag('showRowStripes', to));
+    this.draw('showRowStripes', flag('showRowStripes', to));
   }
 
   get showColumnStripes(): boolean {
@@ -1641,11 +1641,11 @@ export class Table {
   }
 
   set showColumnStripes(to: boolean) {
-    this.style('showColumnStripes', flag('showColumnStripes', to));
+    this.draw('showColumnStripes', flag('showColumnStripes', to));
   }
 
   /** Keeps one of the five waiting for `commit()`. */
-  private style<K extends keyof TableStyleEdit>(
+  private draw<K extends keyof TableStyleEdit>(
     key: K,
     to: TableStyleEdit[K],
   ): void {
@@ -1793,6 +1793,29 @@ for (const name of READ_ONLY)
     set(): never {
       throw new XcellError(
         `@xcelljs/compat cannot change \`${name}\` on a table yet: \`commit()\` carries rows, columns added or taken away, names, what a column puts in the totals row, whether there is one, whether there is a header row, which columns draw a filter button and how the table is drawn, not the other properties; see https://xcelljs.github.io/xcelljs/migration`,
+      );
+    },
+  });
+
+/**
+ * What ExcelJS's `index.d.ts` declares on a table, by what it is made
+ * with, and its class does not have: reading one answers `undefined`, and
+ * what is assigned is never written (4.4.0 measured, 2027-01-02). An
+ * assignment that would be lost says what does the same.
+ */
+const NOT_ON_A_TABLE = {
+  columns: '`addColumn`, `removeColumns` and `getColumn`',
+  rows: '`addRow` and `removeRows`',
+  style: '`theme`, `showRowStripes` and the three beside it',
+} as const;
+
+for (const [name, instead] of Object.entries(NOT_ON_A_TABLE))
+  Object.defineProperty(Table.prototype, name, {
+    configurable: true,
+    get: () => undefined,
+    set(): never {
+      throw new XcellError(
+        `@xcelljs/compat cannot change \`${name}\` on a table, and ExcelJS loses it: use ${instead}, then \`commit()\`; see https://xcelljs.github.io/xcelljs/migration`,
       );
     },
   });
