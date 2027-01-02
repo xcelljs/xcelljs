@@ -230,7 +230,8 @@ export class Column {
     return this.sheet.coreColumn(this.number).outlineLevel;
   }
 
-  set outlineLevel(level: number) {
+  set outlineLevel(given: number | undefined) {
+    const level = given ?? 0;
     this.sheet.changeColumn(this.number).outlineLevel = level;
     this.sheet.layoutWritten(0, this.number, level === 0);
   }

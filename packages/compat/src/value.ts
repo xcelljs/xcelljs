@@ -27,14 +27,16 @@ export interface CompatSharedFormulaValue {
   /** The address of the cell whose formula this one shares (`A1`). */
   sharedFormula: string;
   result?: CompatResult;
+  /** See {@link CompatFormulaValue.date1904}. */
+  date1904?: boolean;
 }
 
 export interface CompatFormulaValue {
   formula: string;
   /**
    * `'array'` for a formula that fills a range of its own, with {@link ref}
-   * saying which. ExcelJS also writes `'shared'` for the cell a fill-down
-   * group takes its text from; compat cannot write that one back.
+   * saying which. `'shared'` is on the cell a fill-down group takes its
+   * text from; written back, it fills no other cell.
    */
   shareType?: 'array' | 'shared';
   /** The range an array formula fills (`A1:A2`); nothing without {@link shareType}. */
@@ -45,6 +47,8 @@ export interface CompatFormulaValue {
    * result the file holds as rich text, and compat hands back what it read.
    */
   result?: CompatResult;
+  /** In ExcelJS's type, and read by neither: the workbook's own says it. */
+  date1904?: boolean;
 }
 
 /** What may be cached as a formula's result. */

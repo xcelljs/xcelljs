@@ -58,6 +58,12 @@ in a browser. The type says `Uint8Array` for both. In TypeScript, take the asser
 `Buffer.from(bytes as ArrayBuffer)`, which no longer compiles, and write `bytes as Buffer` to
 call `bytes.toString('base64')`. A `Blob` takes the bytes as they are, `new Blob([bytes])`.
 
+**Types.** Typed code compiles as it does against ExcelJS, rows of an `interface` of your own
+too, but for two places. Where a stream goes in or out, give a `Readable` or a `Writable`
+and not the bare `Stream` of Node.js. And the sheet of a streaming writer is a
+`WorksheetWriter`, not a `Worksheet`: it has fewer methods, and a function that takes both
+says so, `Worksheet | WorksheetWriter`.
+
 **Styles.** `cell.font.bold = true` changes the cell, as in ExcelJS, and **only** that cell.
 ExcelJS changes every cell holding the same object, which after reading a file is every
 cell that looks alike; code that copies a style first to get around that can stay. The

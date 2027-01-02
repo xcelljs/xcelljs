@@ -56,6 +56,11 @@ npx -p @xcelljs/codemod xcell-codemod --check . # 파일을 수정하지 않고 
 단언을 빼고, `bytes.toString('base64')`를 호출하려면 `bytes as Buffer`로 지정하세요. `Blob`에는 `new Blob([bytes])`처럼
 바로 넘길 수 있습니다.
 
+**타입.** TypeScript 코드는 직접 만든 `interface`의 객체를 행으로 넘기는 경우까지 ExcelJS에서처럼 컴파일됩니다.
+예외는 두 가지입니다. 스트림을 받는 곳에는 Node.js의 `Stream` 대신 `Readable`이나 `Writable`을 넘겨야 합니다.
+또 스트리밍 writer의 시트는 `Worksheet`가 아니라 메서드가 더 적은 `WorksheetWriter`이므로, 둘 다 받는 함수라면
+`Worksheet | WorksheetWriter`로 적으세요.
+
 **스타일.** ExcelJS처럼 `cell.font.bold = true`로 셀의 서식을 바로 고칠 수 있습니다. 단, **그 셀만** 바뀝니다.
 ExcelJS에서는 같은 스타일 객체를 쓰는 셀이 모두 바뀌며, 파일을 읽은 뒤에는 서식이 같은 셀 전체가 여기에
 해당합니다. 이 문제를 피하려고 스타일을 미리 복사해 두는 코드는 그대로 두어도 됩니다. [병합된 셀](#cells-and-styles)은

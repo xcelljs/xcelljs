@@ -41,6 +41,53 @@ import ExcelJS, {
  * missing or an alias drifts from what compat accepts, `tsc` says so.
  */
 describe('the names ExcelJS hands out', () => {
+  it('takes rows of objects with a type of their own', async () => {
+    // ExcelJS's types say `any` for a row. An `interface` has no index
+    // signature, so anything tighter turns typed rows down.
+    interface Order {
+      id: number;
+      who?: string;
+    }
+    const orders: Order[] = [{ id: 1, who: 'a' }, { id: 2 }];
+    const cells: unknown[] = ['x', 1];
+    const wb = new ExcelJS.Workbook();
+    const ws = wb.addWorksheet('S');
+    ws.columns = [{ key: 'id' }, { key: 'who' }];
+    ws.addRow(orders[0]);
+    ws.addRows(orders);
+    ws.insertRow(1, orders[1]);
+    ws.insertRows(1, orders);
+    ws.spliceRows(1, 1, cells);
+    ws.spliceColumns(3, 0, cells);
+    ws.getRow(1).splice(4, 1, ...cells);
+    expect(ws.getSheetValues()).toHaveLength(7);
+
+    const other = wb.addWorksheet('T');
+    const rows: unknown[][] = orders.map((order) => [order.id]);
+    const table = other.addTable({
+      name: 'Orders',
+      ref: 'A1',
+      headerRow: true,
+      columns: [{ name: 'n' }],
+      rows,
+    });
+    table.addRow(cells.slice(1));
+    table.addColumn({ name: 'm' }, cells);
+    table.commit();
+    expect(other.getCell('A4').value).toBe(1);
+
+    const errorStyle: string = 'warning';
+    ws.getCell('J1').dataValidation = {
+      type: 'list',
+      formulae: ['"a"'],
+      errorStyle,
+    };
+    ws.getCell('J2').value = { formula: '1+1', result: 2, date1904: false };
+    expect(ws.getCell('J2').value).toEqual({ formula: '1+1', result: 2 });
+    const bytes: ExcelJS.Buffer = await wb.xlsx.writeBuffer();
+    await new Workbook().xlsx.load(bytes);
+  });
+
   it('takes a sheet built the way ExcelJS code builds one', async () => {
     const colour: Partial<Color> = { argb: 'FFFF0000' };
     const font: Partial<Font> = { bold: true, color: colour };

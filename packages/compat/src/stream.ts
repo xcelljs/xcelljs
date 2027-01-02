@@ -16,7 +16,7 @@ import type { AutoFilter, RangeArgs } from './merge';
 import type { WritableLike } from './outlet';
 import type { CompatHeaderFooter, PageSetupHandle } from './page-setup';
 import type { CompatProtectOptions } from './protection';
-import type { EachCellOptions, Row, RowValues } from './row';
+import type { EachCellOptions, Row, RowInput } from './row';
 import type { SheetPropertyName } from './sheet-properties';
 import type { CompatSheetProtection } from './sheet-protection';
 import type { BookViewLike } from './view';
@@ -866,7 +866,7 @@ export class WorksheetWriter {
     this.buffer.eachRow(options as EachRow, callback);
   }
 
-  addRow(values: RowValues, style?: string): Row {
+  addRow(values: RowInput, style?: string): Row {
     this.owner.check();
     if (this.ending)
       throw new XcellError(`sheet "${this.name}" is already committed`);

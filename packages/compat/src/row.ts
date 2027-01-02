@@ -33,6 +33,15 @@ import { checkWhole } from './worksheet';
 export type RowValues =
   CompatCellValue[] | { [key: string]: CompatCellValue } | null | undefined;
 
+/**
+ * A row as the methods that add one take it: {@link RowValues}, said no
+ * tighter than ExcelJS says it (`any`). An object of an `interface` has no
+ * index signature, so TypeScript turns it down for {@link RowValues}, and
+ * that is what a typed `addRow(person)` gives. What is in it is looked at
+ * when it is written.
+ */
+export type RowInput = unknown;
+
 export interface EachCellOptions {
   includeEmpty?: boolean;
 }
@@ -495,7 +504,8 @@ export class Row {
     return this.sheet.coreRow(this.number).outlineLevel;
   }
 
-  set outlineLevel(level: number) {
+  set outlineLevel(given: number | undefined) {
+    const level = given ?? 0;
     this.sheet.coreRow(this.number).outlineLevel = level;
     this.sheet.layoutWritten(this.number, 0, level === 0);
   }
@@ -508,7 +518,8 @@ export class Row {
    * is, as it does in ExcelJS. This is not `ws.spliceColumns`, which
    * moves the sheet's own things with the cells.
    */
-  splice(start: number, count: number, ...inserts: CompatCellValue[]): void {
+  splice(start: number, count: number, ...given: unknown[]): void {
+    const inserts = given as CompatCellValue[];
     checkWhole('start', start, 1);
     checkWhole('count', count, 0);
     const delta = inserts.length - count;

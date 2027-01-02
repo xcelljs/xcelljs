@@ -124,6 +124,8 @@ describe('Row', () => {
     row.hidden = true;
     row.outlineLevel = 2;
     expect([row.height, row.hidden, row.outlineLevel]).toEqual([24, true, 2]);
+    row.outlineLevel = undefined; // none, as in ExcelJS
+    expect(row.outlineLevel).toBe(0);
     row.height = undefined;
     expect(row.height).toBeUndefined();
   });

@@ -35,6 +35,8 @@ describe('Column', () => {
     ws.getColumn(2).width = 20;
     ws.getColumn(3).numFmt = '0.00';
     ws.getColumn(4).hidden = true;
+    ws.getColumn(5).outlineLevel = undefined; // none, as in ExcelJS
+    expect(ws.getColumn(5).outlineLevel).toBe(0);
     ws.getColumn(5).outlineLevel = 2;
     expect([2, 3, 4, 5].map((c) => ws.getColumn(c).isDefault)).toEqual([
       false,

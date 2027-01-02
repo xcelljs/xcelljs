@@ -195,6 +195,12 @@ export type AddWorksheetOptions = SheetOptions;
 export type Anchor = AnchorLike;
 
 /* Reading and writing. */
+/**
+ * ExcelJS's own declaration of `Buffer`, which its types give away without
+ * meaning to: typed code says `file as ExcelJS.Buffer` to have `load` take
+ * what it has. Here it is the bytes `writeBuffer` gives.
+ */
+export type Buffer = Uint8Array<ArrayBuffer>;
 export type CsvReadOptions = CsvReadOptionsLike;
 export type CsvWriteOptions = CsvWriteOptionsLike;
 export type XlsxReadOptions = XlsxReadOptionsLike;

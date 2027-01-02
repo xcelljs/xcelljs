@@ -28,7 +28,7 @@ import type {
   PageSetupLike,
 } from './page-setup';
 import type { CompatProtectOptions } from './protection';
-import type { EachCellOptions, RowValues } from './row';
+import type { EachCellOptions, RowInput, RowValues } from './row';
 import type { SheetPropertiesLike } from './sheet-properties';
 import type { CompatSheetProtection } from './sheet-protection';
 import type { StylePart } from './style';
@@ -2076,14 +2076,14 @@ export class Worksheet {
    * the style `'i'` it takes the format of the row above, as in {@link
    * insertRow}; `'o'` finds no row below the last one and takes none.
    */
-  addRow(values: RowValues, style?: string): Row {
+  addRow(values: RowInput, style?: string): Row {
     const source = rowStyleSource(style);
     // Asking for the row counts it as handed out, which is where the next
     // `addRow` goes; a row the write turns down must not move that.
     const before = this.touched;
     const row = this.getRow(this.rowCount + 1);
     try {
-      row.values = values;
+      row.values = values as RowValues;
     } catch (error) {
       this.touched = before;
       throw error;
@@ -2093,7 +2093,7 @@ export class Worksheet {
     return row;
   }
 
-  addRows(rows: readonly RowValues[], style?: string): Row[] {
+  addRows(rows: readonly RowInput[], style?: string): Row[] {
     rowStyleSource(style); // before the first of them is written
     return rows.map((values) => this.addRow(values, style));
   }
@@ -2130,8 +2130,8 @@ export class Worksheet {
    * except that everything reading the rows that move follows them
    * (apps/docs/migration.md).
    */
-  spliceRows(start: number, count: number, ...inserts: RowValues[]): void {
-    this.spliceRowsThen(start, count, inserts);
+  spliceRows(start: number, count: number, ...inserts: RowInput[]): void {
+    this.spliceRowsThen(start, count, inserts as RowValues[]);
   }
 
   /**
@@ -2473,7 +2473,7 @@ export class Worksheet {
    * `'o'` the row below, their height with it, and `'i+'` or `'o+'` the
    * format of their empty cells as well.
    */
-  insertRow(pos: number, value: RowValues, style?: string): Row {
+  insertRow(pos: number, value: RowInput, style?: string): Row {
     this.insertRows(pos, [value], style);
     return this.getRow(pos);
   }
@@ -2484,7 +2484,7 @@ export class Worksheet {
    * row below them, the second that of the second, and so on, as in
    * ExcelJS (4.4.0 measured, 2027-01-02).
    */
-  insertRows(pos: number, values: readonly RowValues[], style?: string): Row[] {
+  insertRows(pos: number, values: readonly RowInput[], style?: string): Row[] {
     const source = rowStyleSource(style);
     this.spliceRows(pos, 0, ...values);
     if (source)
@@ -2508,8 +2508,9 @@ export class Worksheet {
   spliceColumns(
     start: number,
     count: number,
-    ...inserts: CompatCellValue[][]
+    ...given: readonly unknown[][]
   ): void {
+    const inserts = given as CompatCellValue[][];
     checkWhole('start', start, 1);
     checkWhole('count', count, 0);
     // The row splice's reason, in columns.

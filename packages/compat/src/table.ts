@@ -128,7 +128,7 @@ export interface TableLike {
   ref: string;
   columns: readonly TableColumnLike[];
   /** The data rows, which `addTable` writes to the sheet. */
-  rows: readonly (readonly CompatCellValue[])[];
+  rows: readonly (readonly unknown[])[];
   headerRow?: boolean | undefined;
   totalsRow?: boolean | undefined;
   style?: TableStyleLike | undefined;
@@ -1096,9 +1096,10 @@ export class Table {
    * Adds a row of data, at `rowNumber` counting from 0 or at the end.
    * The sheet is not touched until `commit()`, as in ExcelJS.
    */
-  addRow(values: CompatCellValue[], rowNumber?: number): void {
-    if (!Array.isArray(values))
+  addRow(given: readonly unknown[], rowNumber?: number): void {
+    if (!Array.isArray(given))
       throw new XcellError('a table row needs an array of values');
+    const values = given as CompatCellValue[];
     const rows = this.rows;
     if (rowNumber === undefined) rows.push([...values]);
     else {
@@ -1165,9 +1166,10 @@ export class Table {
    */
   addColumn(
     column: TableColumnLike,
-    values: CompatCellValue[] = [],
+    given: readonly unknown[] = [],
     index?: number,
   ): void {
+    const values = given as readonly CompatCellValue[];
     // The rows are read first, so a row changed after this one still
     // has a value for every column.
     void this.rows;

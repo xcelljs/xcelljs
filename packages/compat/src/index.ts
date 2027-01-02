@@ -41,7 +41,7 @@ export type { ColumnDefinition } from './column';
 export { Range } from './range';
 export { PENDING_ROW, Row } from './row';
 export type { CompatRowModel } from './row-model';
-export type { EachCellOptions, RowValues } from './row';
+export type { EachCellOptions, RowInput, RowValues } from './row';
 export { DefinedNames, PENDING_DEFINED_NAMES } from './defined-names';
 export { DataValidations, MAX_VALIDATION_CELLS } from './data-validations';
 export type { ValidationModel, ValidationModelInput } from './data-validations';
@@ -162,6 +162,7 @@ declare namespace bundle {
   export type BorderDiagonal = Names.BorderDiagonal;
   export type BorderStyle = Names.BorderStyle;
   export type Borders = Names.Borders;
+  export type Buffer = Names.Buffer;
   export type CalculationProperties = Names.CalculationProperties;
   export type Cell = Names.Cell;
   export type CellErrorValue = Names.CellErrorValue;
