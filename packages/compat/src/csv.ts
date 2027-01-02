@@ -47,6 +47,8 @@ export type CsvMap = (value: any, index: number) => any;
 
 /** `workbook.csv.read` options (ExcelJS 4.4.0 `CsvReadOptions`). */
 export interface CsvReadOptionsLike {
+  /** Only `'utf8'`, which is what is read without it too. */
+  encoding?: string | undefined;
   /**
    * The name the sheet read gets. Without one it is named as
    * `addWorksheet` names a sheet — `sheet<next id>`, which ExcelJS does
@@ -106,6 +108,9 @@ export interface CsvWriteOptionsLike {
     | undefined;
 }
 
+/** What ExcelJS's options may call the encoding compat uses. */
+const UTF_8 = /^utf-?8$/i;
+
 /** How a CSV is to be read. */
 export interface CsvReading {
   readonly sheetName?: string;
@@ -118,12 +123,17 @@ export interface CsvReading {
 export function readOptions(
   options: CsvReadOptionsLike | undefined,
 ): CsvReading {
-  const { sheetName, map, dateFormats, parserOptions } = options ?? {};
+  const { sheetName, map, dateFormats, parserOptions, encoding } =
+    options ?? {};
   refuse(
     options,
-    ['sheetName', 'map', 'dateFormats', 'parserOptions'],
+    ['sheetName', 'map', 'dateFormats', 'parserOptions', 'encoding'],
     'csv.read options',
   );
+  if (encoding !== undefined && !UTF_8.test(encoding))
+    throw new XcellError(
+      `@xcelljs/compat reads a CSV as UTF-8 unless its first bytes say otherwise, not as ${JSON.stringify(encoding)}; the core’s \`readCsv\` takes an encoding. See https://xcelljs.github.io/xcelljs/migration`,
+    );
   refuse(parserOptions, ['delimiter', 'quote'], 'csv.read `parserOptions`');
   if (dateFormats && !Array.isArray(dateFormats))
     throw new XcellError('`dateFormats` is an array of date formats');
@@ -193,7 +203,7 @@ export function writeOptions(
   );
   const { delimiter, quote, rowDelimiter, includeEndRowDelimiter, writeBOM } =
     formatterOptions ?? {};
-  if (encoding !== undefined && !/^utf-?8$/i.test(encoding))
+  if (encoding !== undefined && !UTF_8.test(encoding))
     throw new XcellError(
       `@xcelljs/compat writes a CSV as UTF-8, not ${JSON.stringify(encoding)}; the core’s \`toCsv\` takes an encoding. See https://xcelljs.github.io/xcelljs/migration`,
     );

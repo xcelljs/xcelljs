@@ -309,8 +309,10 @@ ws.addRow({ id: 1, name: 'Jo' });
 const bytes = await wb.xlsx.writeBuffer(); // a Buffer in Node.js, a Uint8Array in a browser
 ```
 
-[Moving from ExcelJS](apps/docs/migration.md) says what to change by hand, what is still
-missing and where compat differs from ExcelJS on purpose.
+Of the tests ExcelJS 4.4.0 tests itself with, compat passes 201/269 (74.7%). Another 21 compare
+objects where the values are equal, and 24 write something compat refuses.
+[Moving from ExcelJS](apps/docs/migration.md) has the rest of them, and says what to change by hand,
+what is still missing and where compat differs on purpose.
 
 ### For coding agents
 

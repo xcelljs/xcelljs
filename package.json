@@ -20,6 +20,7 @@
     "check": "pnpm format:check && pnpm lint && pnpm typecheck && pnpm check:tests && pnpm test && pnpm test:coverage",
     "check:tests": "node scripts/check-tests.mjs",
     "smoke:packages": "node scripts/smoke-packages.mjs",
+    "exceljs:suite": "node scripts/exceljs-suite/run.mjs",
     "release": "node scripts/release-packages.mjs none",
     "release:patch": "node scripts/release-packages.mjs patch",
     "release:minor": "node scripts/release-packages.mjs minor",

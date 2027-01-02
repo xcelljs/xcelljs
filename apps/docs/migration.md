@@ -22,6 +22,7 @@ Two rules explain nearly everything on this page:
 - [Changing the imports](#changing-the-imports)
 - [What to change by hand](#what-to-change-by-hand)
 - [What works](#what-works)
+- [How many tests of ExcelJS pass](#how-many-tests-of-exceljs-pass)
 - [What it refuses](#what-it-refuses)
 - [What behaves differently](#what-behaves-differently)
 - [Files ExcelJS has written](#files-exceljs-has-written)
@@ -97,6 +98,25 @@ addresses, not objects.
 
 The examples of the ExcelJS README run as tests in this repository.
 
+## How many tests of ExcelJS pass
+
+Compat passes 201/269 of the tests ExcelJS 4.4.0 tests itself with (74.7%), and ExcelJS
+passes them all. Left out of the count are 60 tests of classes inside ExcelJS, which are
+not its API. The other 68 are:
+
+| Tests | Why they fail                                                                                                                                           |
+| ----- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 24    | Compat [refuses](#what-it-refuses) the value. ExcelJS drops or shortens it, or writes it for Excel to repair. 9 of them are one rotation of -91 degrees |
+| 21    | The value is equal, and the test asks for the same object: a `Date`, a column, a style                                                                  |
+| 9     | The same thing is refused, in other words                                                                                                               |
+| 9     | The result is [another one](#what-behaves-differently): dates in a CSV, a colour of six digits                                                          |
+| 4     | Compat does not have it yet: `zip.zlib`, `entries: 'emit'`, moving a table, the `filterButton` of a column added to one                                 |
+| 1     | The test reads a field inside ExcelJS                                                                                                                   |
+
+Each is listed with its reason in
+[`known-failures.json`](https://github.com/xcelljs/xcelljs/blob/main/scripts/exceljs-suite/known-failures.json),
+and every pull request runs them again. `pnpm exceljs:suite` does so in the repository.
+
 ## What it refuses
 
 **Members.** Each throws, on reading as on assigning:
@@ -132,7 +152,7 @@ The examples of the ExcelJS README run as tests in this repository.
 - A streaming writer takes no row style in `addRow`, and of `zip` only `forceZip64`.
   As in ExcelJS, it has no `addTable`, `addImage` or `spliceRows`.
 - A streaming reader takes no `'emit'` for `hyperlinks` or `entries`.
-- `encoding` for `csv.writeFile`, unless it is UTF-8.
+- `encoding` for `csv.readFile` and `csv.writeFile`, unless it is UTF-8.
 - `escapeFormulas` for CSV, which only xcelljs itself has
   ([how](#csv)).
 - Values no file can hold: `NaN`, and text cut in the middle of an emoji, and an
@@ -179,6 +199,15 @@ a formula with a parenthesis, a bracket or a quote left open.
   the workbook's default reads as `undefined`, whether or not the cell comes from a file.
 - **The first cell of a shared formula cannot be given another formula or a value** while
   other cells read it. ExcelJS takes the write and then fails to save the workbook.
+- **A colour has eight digits**, as in the file: `argb: 'FF0000'` is written, and reads,
+  as `FFFF0000`.
+- **A control character in a text stays.** ExcelJS takes it out.
+- **The rows of a table stay in place when its header row goes.** ExcelJS moves them up
+  by one.
+- **A picture with a size is held by one corner**: given `{ tl, ext }`, its `editAs` reads
+  `oneCell` in a file that was read.
+- **The `numFmt` of a conditional format** reads as its code, `'0.00'`, not as
+  `{ id, formatCode }`.
 - **A conditional format over whole columns reads as the cells they hold**: `A:A` is
   `A1:A1048576`.
 - **`row.font = …` reaches the cells the row has; `row.style = …` only those made

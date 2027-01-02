@@ -92,6 +92,25 @@ ExcelJS에서는 같은 스타일 객체를 쓰는 셀이 모두 바뀌며, 파�
 
 ExcelJS README의 예제가 compat에서도 동작하는지 테스트로 확인하고 있습니다.
 
+## ExcelJS 자체 테스트 통과율 {#how-many-tests-of-exceljs-pass}
+
+ExcelJS 4.4.0이 자기 자신을 검증하는 데 쓰는 테스트 가운데 201/269개(74.7%)를 compat이 통과합니다. ExcelJS는
+모두 통과합니다. 공개 API가 아닌 ExcelJS 내부 클래스의 테스트 60개는 세지 않았습니다. 통과하지 못한 68개의 내용은
+다음과 같습니다.
+
+| 테스트 수 | 통과하지 못하는 이유                                                                                                                            |
+| --------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| 24        | compat이 값을 [거부](#what-it-refuses)합니다. ExcelJS는 버리거나 줄이거나, Excel이 복구해야 하는 상태로 저장합니다. 9개는 모두 -91도 회전입니다 |
+| 21        | 값은 같지만 테스트가 같은 객체인지 비교합니다. `Date`, 열, 스타일이 해당합니다                                                                  |
+| 9         | 똑같이 거부하지만 오류 메시지가 다릅니다                                                                                                        |
+| 9         | [결과가 다릅니다](#what-behaves-differently). CSV의 날짜, 여섯 자리 색상 등입니다                                                               |
+| 4         | 아직 지원하지 않습니다. `zip.zlib`, `entries: 'emit'`, 표 옮기기, 표에 추가한 열의 `filterButton`입니다                                         |
+| 1         | ExcelJS의 내부 필드를 읽는 테스트입니다                                                                                                         |
+
+테스트별 이유는
+[`known-failures.json`](https://github.com/xcelljs/xcelljs/blob/main/scripts/exceljs-suite/known-failures.json)에
+있고, PR마다 다시 실행합니다. 저장소에서 `pnpm exceljs:suite`로 직접 돌려 볼 수 있습니다.
+
 ## 지원하지 않는 기능 {#what-it-refuses}
 
 **멤버.** 값을 읽거나 대입하면 오류가 발생합니다.
@@ -125,7 +144,7 @@ ExcelJS README의 예제가 compat에서도 동작하는지 테스트로 확인�
 - 스트리밍 쓰기에서 `addRow`의 행 스타일. `zip` 옵션은 `forceZip64`만 지원합니다. ExcelJS와
   마찬가지로 `addTable`, `addImage`, `spliceRows`는 없습니다.
 - 스트리밍 읽기에서 `hyperlinks`와 `entries` 옵션의 `'emit'` 값.
-- UTF-8이 아닌 `csv.writeFile`의 `encoding`.
+- UTF-8이 아닌 `csv.readFile`과 `csv.writeFile`의 `encoding`.
 - CSV의 `escapeFormulas`. xcelljs 코어에서만 지원합니다([사용 방법](#csv)).
 - `NaN`, 이모지 중간에서 잘린 문자열, JSON으로 바꿀 수 없는 객체(자기 자신을 참조하거나 `BigInt`가 든 객체)처럼
   파일에 저장할 수 없는 값.
@@ -167,6 +186,13 @@ ExcelJS README의 예제가 compat에서도 동작하는지 테스트로 확인�
   셀이든 새로 만든 셀이든 `undefined`입니다.
 - **공유 수식의 첫 셀은 다른 셀이 그 수식을 쓰는 동안 다른 수식이나 값으로 바꿀 수 없습니다.** ExcelJS는 쓰기를
   받아들인 뒤 저장할 때 오류를 냅니다.
+- **색상은 파일에 저장되는 대로 여덟 자리입니다.** `argb: 'FF0000'`은 `FFFF0000`으로 저장하고, 읽을 때도 그렇게
+  나옵니다.
+- **텍스트에 든 제어 문자를 유지합니다.** ExcelJS는 지웁니다.
+- **표의 머리글 행을 없애도 나머지 행은 제자리에 있습니다.** ExcelJS는 한 행씩 위로 옮깁니다.
+- **크기를 지정한 이미지는 한쪽 모서리만 셀에 고정됩니다.** `{ tl, ext }`로 넣은 이미지의 `editAs`는 파일에서 읽으면
+  `oneCell`입니다.
+- **조건부 서식의 `numFmt`**는 `{ id, formatCode }`가 아니라 `'0.00'` 같은 서식 코드로 읽힙니다.
 - **열 전체에 지정한 조건부 서식은 셀 범위로 읽힙니다.** `A:A`는 `A1:A1048576`이 됩니다.
 - **`row.font = …`는 이미 있는 셀에, `row.style = …`은 이후에 만드는 셀에만 적용됩니다.** ExcelJS와 같은
   동작이며 열도 마찬가지입니다.

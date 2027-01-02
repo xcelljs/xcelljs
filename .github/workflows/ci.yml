@@ -99,6 +99,39 @@ jobs:
           XCELLJS_SKIP_EXTERNAL: '1'
         run: pnpm turbo test --filter='./packages/*'
 
+  # ExcelJS's own tests, fetched at the commit of 4.4.0 and run against compat.
+  # Fails where a test does not do what known-failures.json says.
+  exceljs-suite:
+    name: ExcelJS's own tests
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v6
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: |
+            pnpm-lock.yaml
+            scripts/exceljs-suite/pnpm-lock.yaml
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build packages
+        run: pnpm turbo build --filter='./packages/*'
+
+      - name: Run with ExcelJS itself
+        run: pnpm exceljs:suite --baseline
+
+      - name: Run with @xcelljs/compat
+        run: pnpm exceljs:suite
+
   # Workspace tests resolve the packages through the workspace, so they cannot
   # see what a consumer installs.
   packaging-smoke:
