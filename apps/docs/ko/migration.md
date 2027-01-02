@@ -56,10 +56,18 @@ npx -p @xcelljs/codemod xcell-codemod --check . # 파일을 수정하지 않고 
 단언을 빼고, `bytes.toString('base64')`를 호출하려면 `bytes as Buffer`로 지정하세요. `Blob`에는 `new Blob([bytes])`처럼
 바로 넘길 수 있습니다.
 
-**타입.** TypeScript 코드는 직접 만든 `interface`의 객체를 행으로 넘기는 경우까지 ExcelJS에서처럼 컴파일됩니다.
-예외는 두 가지입니다. 스트림을 받는 곳에는 Node.js의 `Stream` 대신 `Readable`이나 `Writable`을 넘겨야 합니다.
-또 스트리밍 writer의 시트는 `Worksheet`가 아니라 메서드가 더 적은 `WorksheetWriter`이므로, 둘 다 받는 함수라면
-`Worksheet | WorksheetWriter`로 적으세요.
+**타입.** TypeScript 코드는 직접 만든 `interface`의 객체를 행으로 넘기는 경우까지 포함해 대부분 그대로 컴파일됩니다.
+컴파일 오류가 나는 경우는 다음과 같습니다.
+
+- `cell.row`와 `cell.col`은 `number`입니다. ExcelJS의 타입에는 `string`으로 적혀 있지만 실제 값은 숫자입니다.
+  `parseInt(cell.row)`는 `cell.row`로 바꾸세요.
+- 없을 수 있는 값은 타입에도 그렇게 적혀 있습니다. `getTable('x')`, 그림의 `range.tl`,
+  `dataValidation.formulae`는 `undefined`일 수 있으므로 확인하거나 `!`를 붙여야 합니다.
+- 스트림은 Node.js의 `Stream`이 아니라 `Readable`이나 `Writable`로 넘겨야 합니다.
+- 스트리밍 writer의 시트는 `Worksheet`보다 메서드가 적은 `WorksheetWriter`입니다. 둘 다 받는 함수라면
+  `Worksheet | WorksheetWriter`로 적으세요.
+- `fillFormula`와 `definedNames.remove`에는 범위를 문자열로만 넘길 수 있고, 뷰의 `visibility`에는 임의의
+  `string`이 아니라 정해진 세 가지 값만 넣을 수 있습니다.
 
 **스타일.** ExcelJS처럼 `cell.font.bold = true`로 셀의 서식을 바로 고칠 수 있습니다. 단, **그 셀만** 바뀝니다.
 ExcelJS에서는 같은 스타일 객체를 쓰는 셀이 모두 바뀌며, 파일을 읽은 뒤에는 서식이 같은 셀 전체가 여기에
@@ -192,7 +200,7 @@ ExcelJS 4.4.0이 자기 자신을 검증하는 데 쓰는 테스트 가운데 20
 - **공유 수식의 첫 셀은 다른 셀이 그 수식을 쓰는 동안 다른 수식이나 값으로 바꿀 수 없습니다.** ExcelJS는 쓰기를
   받아들인 뒤 저장할 때 오류를 냅니다.
 - **색상은 파일에 저장되는 대로 여덟 자리입니다.** `argb: 'FF0000'`은 `FFFF0000`으로 저장하고, 읽을 때도 그렇게
-  나옵니다. ExcelJS README에 나오는 일곱 자리 `FFC0000`은 Excel에 보이는 색 그대로 `FFFC0000`이 됩니다. `red` 같은
+  나옵니다. ExcelJS README에 나오는 일곱 자리 `FFC0000`은 Excel에 보이는 색 그대로 `FFFC0000`이 되고, 앞에 붙은 `#`은 떼어 냅니다. `red` 같은
   색 이름을 비롯한 다른 표기는 거부합니다.
 - **텍스트에 든 제어 문자를 유지합니다.** ExcelJS는 지웁니다.
 - **표의 머리글 행을 없애도 나머지 행은 제자리에 있습니다.** ExcelJS는 한 행씩 위로 옮깁니다.

@@ -58,11 +58,18 @@ in a browser. The type says `Uint8Array` for both. In TypeScript, take the asser
 `Buffer.from(bytes as ArrayBuffer)`, which no longer compiles, and write `bytes as Buffer` to
 call `bytes.toString('base64')`. A `Blob` takes the bytes as they are, `new Blob([bytes])`.
 
-**Types.** Typed code compiles as it does against ExcelJS, rows of an `interface` of your own
-too, but for two places. Where a stream goes in or out, give a `Readable` or a `Writable`
-and not the bare `Stream` of Node.js. And the sheet of a streaming writer is a
-`WorksheetWriter`, not a `Worksheet`: it has fewer methods, and a function that takes both
-says so, `Worksheet | WorksheetWriter`.
+**Types.** Most typed code compiles as it is, with rows of an `interface` of your own too.
+What a compiler stops at:
+
+- `cell.row` and `cell.col` are a `number`. ExcelJS's types say `string`, and it gives a
+  number too: `parseInt(cell.row)` becomes `cell.row`.
+- What may not be there says so. `getTable('x')`, the `range.tl` of a
+  picture and `dataValidation.formulae` can be `undefined`, and need a check or a `!`.
+- A stream is a `Readable` or a `Writable`, not the bare `Stream` of Node.js.
+- The sheet of a streaming writer is a `WorksheetWriter`, which has fewer methods than a
+  `Worksheet`. A function that takes both says `Worksheet | WorksheetWriter`.
+- `fillFormula` and `definedNames.remove` take a range as text only, and `visibility` of a
+  view takes its three names rather than any `string`.
 
 **Styles.** `cell.font.bold = true` changes the cell, as in ExcelJS, and **only** that cell.
 ExcelJS changes every cell holding the same object, which after reading a file is every
@@ -207,7 +214,8 @@ a formula with a parenthesis, a bracket or a quote left open.
   other cells read it. ExcelJS takes the write and then fails to save the workbook.
 - **A colour has eight digits**, as in the file: `argb: 'FF0000'` is written, and reads,
   as `FFFF0000`. So is the `FFC0000` of ExcelJS's README, as `FFFC0000`, which is what
-  Excel shows for it. Anything else, a name such as `red` too, is refused.
+  Excel shows for it, and a `#` in front is dropped. Anything else, a name such as `red`
+  too, is refused.
 - **A control character in a text stays.** ExcelJS takes it out.
 - **The rows of a table stay in place when its header row goes.** ExcelJS moves them up
   by one.
