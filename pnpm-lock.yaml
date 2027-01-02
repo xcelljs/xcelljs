@@ -245,6 +245,9 @@ importers:
 
   apps/bench:
     devDependencies:
+      '@xcelljs/compat':
+        specifier: workspace:*
+        version: link:../../packages/compat
       '@xcelljs/core':
         specifier: workspace:*
         version: link:../../packages/xcelljs

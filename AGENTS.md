@@ -47,6 +47,7 @@ pnpm --filter @xcelljs/bench stream    # streaming benchmark (after pnpm build)
 pnpm --filter @xcelljs/bench csv       # CSV streaming benchmark (after pnpm build)
 pnpm --filter @xcelljs/bench compare   # xcelljs vs exceljs, streaming (after pnpm build)
 pnpm --filter @xcelljs/bench styled    # xcelljs vs exceljs, small files with many styles
+pnpm --filter @xcelljs/bench files <folder>  # edit every workbook of a folder, validate and count what was lost; `--library exceljs` to compare
 pnpm --filter @xcelljs/bench size      # xcelljs vs exceljs, bundled for a browser
 ```
 
