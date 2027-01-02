@@ -1005,7 +1005,12 @@ const CF_EXT = '{78c0d931-6437-407d-a8ee-f0aad7539e65}';
 export function prune(
   markup: string,
   bindings: ReadonlyMap<string, string>,
-  kept: { readonly local: string; readonly uri: string } = {
+  kept: {
+    readonly local: string;
+    readonly uri: string;
+    /** Attributes of the wrapper that say nothing once it is empty. */
+    readonly attributes?: readonly string[];
+  } = {
     local: 'conditionalFormattings',
     uri: CF_EXT,
   },
@@ -1030,7 +1035,7 @@ export function prune(
         if (
           localIn(group, NS_X14) === kept.local &&
           group.node.children.length === 0 &&
-          bare(group)
+          bare(group, kept.attributes)
         )
           edits.push(removal(group));
     }

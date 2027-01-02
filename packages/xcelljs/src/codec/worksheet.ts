@@ -133,6 +133,10 @@ import {
   renameTableReferences,
 } from './tables';
 import { opened } from './tag';
+import {
+  validationExtensions,
+  validationExtensionsRest,
+} from './validation-extensions';
 import { Validations } from './validations';
 import { movedAnchorCells } from './vml';
 import { decodeXstring } from './xstring';
@@ -563,6 +567,10 @@ export class WorksheetPart {
     return (this.validationTable ??= new Validations(
       this.section('dataValidations'),
       this.ns,
+      {
+        read: () => this.section('extLst'),
+        write: (markup) => this.replaceSection('extLst', markup),
+      },
     ));
   }
 
@@ -644,6 +652,14 @@ export class WorksheetPart {
   private refuseStrictEdit(): void {
     if (this.ns.strict)
       throw new WriteError('editing Strict OOXML workbooks is not supported');
+  }
+
+  /** Whether the sheet's `<extLst>` holds data validations (see {@link Validations}). */
+  private hasValidationExtensions(): boolean {
+    const written = this.section('extLst');
+    return (
+      !!written && validationExtensions(written, this.ns.bindings).length > 0
+    );
   }
 
   /** Whether the sheet's `<extLst>` holds an Excel 2010 conditional format. */
@@ -1422,7 +1438,13 @@ export class WorksheetPart {
       this.section('extLst') ?? '<extLst/>',
       this.ns.bindings,
     );
-    return ext && cfExtensionsRest(ext, this.ns.bindings);
+    return (
+      ext &&
+      cfExtensionsRest(
+        validationExtensionsRest(ext, this.ns.bindings) || '<extLst/>',
+        this.ns.bindings,
+      )
+    );
   }
 
   /** Formula texts on this sheet, for checking an edit before making it. */
@@ -1435,10 +1457,10 @@ export class WorksheetPart {
 
   /**
    * Whether the parts of this sheet's `<extLst>` that xcelljs only keeps
-   * (`x14` data validations, anything unknown) mention a sheet by name:
+   * (anything unknown) mention a sheet by name:
    * their formulas would have to follow its rows, and nothing moves them.
-   * The Excel 2010 conditional formats and the sparklines are not among
-   * them: theirs follow (see {@link shiftRules}).
+   * The Excel 2010 conditional formats, the data validations and the
+   * sparklines are not among them: theirs follow (see {@link shiftRules}).
    */
   extensionsMention(name: string): boolean {
     const ext = this.extensionsRest();
@@ -1457,14 +1479,17 @@ export class WorksheetPart {
   /**
    * Whether anything in this sheet's `<extLst>` names a sheet — the
    * Excel 2010 conditional formats included, which no rename rewrites;
-   * the sparklines are left out, which one does.
+   * the data validations and the sparklines are left out, which one does.
    */
   extensionsName(name: string): boolean {
     const section = this.section('extLst');
     if (!section) return false;
     const key = name.toLowerCase();
     const quoted = key.replace(/'/g, "''");
-    const rest = sparklinesRest(section, this.ns.bindings);
+    const rest = validationExtensionsRest(
+      sparklinesRest(section, this.ns.bindings) || '<extLst/>',
+      this.ns.bindings,
+    );
     if (!rest) return false;
     const { text } = readMentions(rest);
     return text.includes(`${key}!`) || text.includes(`'${quoted}'!`);
@@ -1834,9 +1859,10 @@ export class WorksheetPart {
     // control to one it reads.
     if (this.hasDrawing || this.controlsSection())
       return `a sheet holds a drawing or a control, which cannot follow the cells it would move (${where})`;
-    // What a sheet keeps in its `<extLst>` — Excel 2010 rules, sparklines,
-    // x14 data validations — is moved only by row and column edits, and
-    // one of any sheet may read these cells.
+    // What a sheet keeps in its `<extLst>` — Excel 2010 conditional
+    // formats, sparklines — is moved only by row and column edits, and one
+    // of any sheet may read these cells. Its data validations are judged
+    // with the others below.
     const ext = this.section('extLst');
     if (
       this.hasCfExtensions() ||
@@ -2161,7 +2187,9 @@ export class WorksheetPart {
     return {
       validations:
         this.validationTable ??
-        (has('dataValidations') ? this.validations : undefined),
+        (has('dataValidations') || this.hasValidationExtensions()
+          ? this.validations
+          : undefined),
       // The Excel 2010 rules of the `<extLst>` are copied through the same
       // model, which a sheet may hold without a 2007 element of its own.
       formats:
@@ -2815,7 +2843,9 @@ export class WorksheetPart {
         (has('hyperlinks') ? this.hyperlinks : undefined),
       validations:
         this.validationTable ??
-        (has('dataValidations') ? this.validations : undefined),
+        (has('dataValidations') || this.hasValidationExtensions()
+          ? this.validations
+          : undefined),
       // The Excel 2010 rules of the `<extLst>` are copied through the same
       // model, which a sheet may hold without a 2007 element of its own.
       formats:

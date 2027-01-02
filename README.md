@@ -138,7 +138,9 @@ sheet.insertCopiedColumns('H', 'C');
 It works as in Excel. These follow an insert or a delete:
 
 - **formulas** on every sheet, defined names, merges, the autofilter, hyperlinks,
-  data validations, notes and pictures;
+  notes and pictures;
+- **data validations**, a dropdown whose list is on another sheet included, split where
+  their cells come to read different things;
 - **tables**: inserted columns become table columns (`Column1`, …), and references to
   deleted ones become `#REF!`;
 - **conditional formats**, the Excel 2010 rules (`x14`) of `<extLst>` included, split
@@ -157,8 +159,7 @@ It works as in Excel. These follow an insert or a delete:
 
 What cannot follow makes the edit throw, naming it, and nothing changes:
 
-- slicers, Excel 2010 data validations and other parts of `<extLst>` xcelljs does not
-  model;
+- slicers and other parts of `<extLst>` xcelljs does not model;
 - a conditional format that would split while the sheet holds Excel 2010 rules (Excel
   declines that too), or whose cells or thresholds hold markup xcelljs does not model;
 - an edit cutting through a pivot table (Excel refuses it too) or through several

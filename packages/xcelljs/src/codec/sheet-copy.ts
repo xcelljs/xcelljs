@@ -21,6 +21,10 @@ import { fillSlot, slotOf } from './ranges';
 import { isRevisionNamespace } from './scope';
 import { sparklineEdits, sparklinesRest } from './sparklines';
 import { editTag } from './tag';
+import {
+  validationExtensionEdits,
+  validationExtensionsRest,
+} from './validation-extensions';
 import { quoteSheetName } from './workbook';
 
 /**
@@ -276,10 +280,15 @@ export function copyRefusal(text: string, sheet: string): string | undefined {
       return 'it relates to other parts (embedded objects, ActiveX controls, …), which copying cannot carry yet';
     if (local === 'extLst') {
       const { open, close } = element.node;
-      // What its sparklines read names the copy already, whose name may
-      // hold the sheet's (`Data (2)`).
+      // What its sparklines and data validations read names the copy
+      // already, whose name may hold the sheet's (`Data (2)`).
+      const { bindings } = element;
       const inside = decodeReferences(
-        sparklinesRest(text.slice(open.start, close.end), element.bindings),
+        validationExtensionsRest(
+          sparklinesRest(text.slice(open.start, close.end), bindings) ||
+            '<extLst/>',
+          bindings,
+        ),
       ).toLowerCase();
       if (inside.includes(key) || inside.includes(key.replace(/'/g, "''")))
         return 'its extensions (extLst) name the sheet, which copying would not rewrite';
@@ -342,15 +351,16 @@ export function copiedSheetText(
       );
       continue;
     }
-    // What its sparklines read names the copy, as its formulas do.
+    // What its sparklines and data validations read names the copy, as its
+    // formulas do.
     if (local === 'extLst') {
       const { open, close } = node;
+      const inside = text.slice(open.start, close.end);
       edits.push(
-        ...sparklineEdits(
-          text.slice(open.start, close.end),
-          element.bindings,
-          rename,
-        ).map((edit) => ({
+        ...[
+          ...sparklineEdits(inside, element.bindings, rename),
+          ...validationExtensionEdits(inside, element.bindings, rename),
+        ].map((edit) => ({
           ...edit,
           start: edit.start + open.start,
           end: edit.end + open.start,
