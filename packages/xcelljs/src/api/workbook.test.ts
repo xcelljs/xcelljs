@@ -2943,7 +2943,7 @@ describe('copying sheets', () => {
           .decode(await metaPkg.read(sheetPart))
           .replace(
             '</worksheet>',
-            '<extLst><ext><f>Data!A1</f></ext></extLst></worksheet>',
+            '<extLst><ext xmlns:y="urn:y"><y:f>Data!A1</y:f></ext></extLst></worksheet>',
           ),
       ),
     );

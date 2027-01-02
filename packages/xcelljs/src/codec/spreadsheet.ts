@@ -1977,7 +1977,10 @@ export class SpreadsheetDocument {
     if (read) this.workbook.requestFullCalculation();
   }
 
-  /** Every formula of the workbook that may read another sheet. */
+  /**
+   * Every formula that may read a span of sheets. A chart is not among
+   * them: Excel takes no such reference for one.
+   */
   private *everyFormula(): IterableIterator<string> {
     for (const { worksheet } of this.sheets) {
       if (!worksheet) continue;
@@ -1985,7 +1988,6 @@ export class SpreadsheetDocument {
       yield* worksheet.ruleFormulas();
     }
     for (const { formula } of this.workbook.definedNameEntries()) yield formula;
-    for (const chart of this.charts.values()) yield* chart.mentions.formulas;
   }
 
   /** Sheets taken out here, whose parts go when the workbook is written. */

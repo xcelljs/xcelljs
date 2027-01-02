@@ -55,6 +55,7 @@ export type {
   ConditionalStyle,
   CustomIcon,
   IconSetName,
+  BarThresholdInput,
   ThresholdInput,
 } from './conditional-format';
 export {

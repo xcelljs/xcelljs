@@ -1963,6 +1963,99 @@ describe('removing conditional formatting', () => {
   });
 });
 
+describe('a data bar', () => {
+  const bar = (more: object) => ({
+    type: 'dataBar',
+    cfvo: [{ type: 'min' }, { type: 'max' }],
+    color: { argb: 'FF638EC6' },
+    ...more,
+  });
+  const written = async (more: object) => {
+    const wb = new Workbook();
+    wb.addWorksheet('S').addConditionalFormatting({
+      ref: 'A1:A3',
+      rules: [bar(more) as never],
+    });
+    return { wb, xml: (await partOf(wb, 'xl/worksheets/sheet1.xml'))! };
+  };
+
+  it('is written as ExcelJS writes it, both halves of it', async () => {
+    const { xml } = await written({});
+    // ExcelJS 4.4.0 gives its bars these lengths; Excel 2007's own are 10
+    // and 90, and show a bar where the lowest value is.
+    expect(xml).toContain(
+      '<x14:dataBar minLength="0" maxLength="100">' +
+        '<x14:cfvo type="min"/><x14:cfvo type="max"/>',
+    );
+    const id = /<x14:id>([^<]+)</u.exec(xml)![1]!;
+    expect(xml).toContain(`<x14:cfRule type="dataBar" id="${id}">`);
+    // And this one in Excel 2007's words alone.
+    expect((await written({ gradient: true })).xml).not.toContain('x14');
+  });
+
+  it('carries what Excel 2010 draws, and reads it back', async () => {
+    const all = {
+      gradient: false,
+      minLength: 10,
+      maxLength: 90,
+      showValue: false,
+      border: true,
+      borderColor: { argb: 'FF112233' },
+      negativeBarColorSameAsPositive: false,
+      negativeFillColor: { argb: 'FFFF0000' },
+      negativeBarBorderColorSameAsPositive: false,
+      negativeBorderColor: { argb: 'FF00FF00' },
+      axisPosition: 'middle',
+      axisColor: { theme: 1 },
+      direction: 'rightToLeft',
+    };
+    const { wb } = await written(all);
+    const back = new Workbook();
+    await back.xlsx.load(await wb.xlsx.writeBuffer());
+    const [read] = back.getWorksheet('S')!.conditionalFormattings[0]!.rules;
+    expect(read).toMatchObject(all);
+    // What was read goes on another sheet as it stands.
+    const other = back.addWorksheet('Other');
+    other.addConditionalFormatting({ ref: 'B1:B3', rules: [read as never] });
+    const { x14Id: _, ...same } = read as Record<string, unknown>;
+    expect(other.conditionalFormattings[0]!.rules[0]).toMatchObject(same);
+  });
+
+  it('says what ExcelJS leaves for Excel to guess', async () => {
+    const { xml } = await written({
+      gradient: true,
+      negativeBarColorSameAsPositive: true,
+      axisPosition: 'auto',
+      border: true,
+      axisColor: { argb: 'FF000000' },
+    });
+    expect(xml).toContain(
+      '<x14:dataBar minLength="0" maxLength="100" border="1" ' +
+        'negativeBarColorSameAsPositive="1">' +
+        '<x14:cfvo type="min"/><x14:cfvo type="max"/>' +
+        '<x14:borderColor auto="1"/><x14:axisColor rgb="FF000000"/>',
+    );
+  });
+
+  it('takes the ends Excel calls automatic', async () => {
+    const { wb, xml } = await written({
+      cfvo: [{ type: 'autoMin' }, { type: 'autoMax' }],
+    });
+    expect(xml).toContain('<cfvo type="min"/><cfvo type="max"/>');
+    expect(
+      wb.getWorksheet('S')!.conditionalFormattings[0]!.rules[0]!['cfvo'],
+    ).toEqual([{ type: 'autoMin' }, { type: 'autoMax' }]);
+  });
+
+  it('goes whole when it is removed', async () => {
+    const { wb } = await written({});
+    wb.getWorksheet('S')!.removeConditionalFormatting(0);
+    expect(await partOf(wb, 'xl/worksheets/sheet1.xml')).not.toContain(
+      'dataBar',
+    );
+  });
+});
+
 describe('the Excel 2010 conditional formats of a file ExcelJS wrote', () => {
   // The bytes ExcelJS 4.4.0 writes for
   //   rules: [{ type: 'iconSet', iconSet: '3Stars', cfvo: […] },
@@ -1983,6 +2076,8 @@ describe('the Excel 2010 conditional formats of a file ExcelJS wrote', () => {
       rules: [
         {
           type: 'dataBar',
+          // Written without a 2010 half, which is put in below.
+          gradient: true,
           cfvo: [{ type: 'min' }, { type: 'max' }],
           color: { argb: 'FF638EC6' },
         },
@@ -2083,6 +2178,8 @@ describe('the Excel 2010 conditional formats of a file ExcelJS wrote', () => {
       rules: [
         {
           type: 'dataBar',
+          // Written without a 2010 half, which is put in below.
+          gradient: true,
           cfvo: [{ type: 'min' }, { type: 'max' }],
           color: { argb: 'FF638EC6' },
         },

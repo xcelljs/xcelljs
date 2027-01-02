@@ -147,6 +147,7 @@ export type {
   TableTotalInput,
   TotalsFunction,
   Threshold,
+  BarThresholdInput,
   ThresholdInput,
   ValidationOperator,
   ValidationType,

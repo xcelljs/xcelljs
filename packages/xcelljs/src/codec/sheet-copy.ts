@@ -4,13 +4,7 @@ import { type Edit, splice } from '../xml';
 import { getAttribute } from './attributes';
 import { controlEdits } from './controls';
 import { textOf } from './fragment';
-import {
-  type Located,
-  children,
-  decodeReferences,
-  enter,
-  localIn,
-} from './names';
+import { type Located, children, enter, localIn, readMentions } from './names';
 import {
   NS_MAIN,
   NS_RELATIONSHIPS,
@@ -299,14 +293,22 @@ export function copyRefusal(text: string, sheet: string): string | undefined {
       // What its sparklines and data validations read names the copy
       // already, whose name may hold the sheet's (`Data (2)`).
       const { bindings } = element;
-      const inside = decodeReferences(
-        validationExtensionsRest(
-          sparklinesRest(text.slice(open.start, close.end), bindings) ||
-            '<extLst/>',
-          bindings,
-        ),
-      ).toLowerCase();
-      if (inside.includes(key) || inside.includes(key.replace(/'/g, "''")))
+      // Read value by value: the markup's own words say nothing of a
+      // sheet, and one called `Data` would be found in every `dataBar`.
+      const rest = validationExtensionsRest(
+        sparklinesRest(text.slice(open.start, close.end), bindings) ||
+          '<extLst/>',
+        bindings,
+      );
+      const { text: inside } = readMentions(rest || '<extLst/>');
+      const quoted = key.replace(/'/g, "''");
+      if (
+        inside.includes(`${key}!`) ||
+        inside.includes(`'${quoted}'!`) ||
+        // A reference spanning sheets, and the name by itself.
+        /:[^:!\n]*!/u.test(inside) ||
+        inside.split('\n').includes(key)
+      )
         return 'its extensions (extLst) name the sheet, which copying would not rewrite';
     }
   }
