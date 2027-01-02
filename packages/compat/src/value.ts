@@ -1,6 +1,6 @@
 import type { CellValue, ErrorCode, FormulaValue } from '@xcelljs/core';
 
-import { XcellError, fromJsDate, toJsDate } from '@xcelljs/core';
+import { XcellError, fromJsDate, parseRange, toJsDate } from '@xcelljs/core';
 
 import { type CompatFont, fromCoreFont, toCoreFont } from './font';
 
@@ -27,17 +27,19 @@ export interface CompatSharedFormulaValue {
   /** The address of the cell whose formula this one shares (`A1`). */
   sharedFormula: string;
   result?: CompatResult;
+  /** See {@link CompatFormulaValue.date1904}. */
+  date1904?: boolean;
 }
 
 export interface CompatFormulaValue {
   formula: string;
   /**
    * `'array'` for a formula that fills a range of its own, with {@link ref}
-   * saying which. ExcelJS also writes `'shared'` for the cell a fill-down
-   * group takes its text from; compat cannot write that one back.
+   * saying which. `'shared'` is on the cell a fill-down group takes its
+   * text from; written back, it fills no other cell.
    */
   shareType?: 'array' | 'shared';
-  /** The range an array formula fills (`A1:A2`). */
+  /** The range an array formula fills (`A1:A2`); nothing without {@link shareType}. */
   ref?: string;
   /**
    * ExcelJS allows a number, string, boolean, date or error here. Rich text
@@ -45,6 +47,8 @@ export interface CompatFormulaValue {
    * result the file holds as rich text, and compat hands back what it read.
    */
   result?: CompatResult;
+  /** In ExcelJS's type, and read by neither: the workbook's own says it. */
+  date1904?: boolean;
 }
 
 /** What may be cached as a formula's result. */
@@ -84,6 +88,8 @@ export function isHyperlinkValue(
  * A `{text, hyperlink}` value is not a value of its own here — the core
  * keeps the link beside the cell — so {@link toCoreValue} takes its text and
  * the caller sets the link.
+ *
+ * Any other object is written as its JSON.
  */
 export function toCoreValue(value: CompatCellValue): CellValue {
   if (value === null || value === undefined) return { kind: 'empty' };
@@ -97,7 +103,14 @@ export function toCoreValue(value: CompatCellValue): CellValue {
     case 'boolean':
       return { kind: 'boolean', value };
   }
-  if ('error' in value) return { kind: 'error', code: value.error };
+  if (typeof value !== 'object')
+    return { kind: 'string', value: jsonOf(value) };
+  // ExcelJS's own test for a string, which one in a box passes too.
+  if ((value as unknown) instanceof String)
+    return { kind: 'string', value: String(value) };
+  // An object that says it has no error is not an error value.
+  if ('error' in value && (value.error as unknown) !== null)
+    return { kind: 'error', code: value.error };
   if ('richText' in value)
     return {
       kind: 'richText',
@@ -106,24 +119,80 @@ export function toCoreValue(value: CompatCellValue): CellValue {
         ...(run.font === undefined ? {} : { font: toCoreFont(run.font) }),
       })),
     };
-  if ('hyperlink' in value) return toCoreValue(value.text);
+  if ('hyperlink' in value) return partOf(value.text);
   if ('formula' in value) {
     if (value.formula === '')
       throw new XcellError('a formula cannot be empty text');
     const array = toArray(value);
-    const result = toCoreValue(value.result);
-    if (result.kind === 'formula')
-      throw new XcellError('a formula result cannot be another formula');
+    const result = toCoreResult(value.result);
     return {
       kind: 'formula',
       // ExcelJS writes the formula text into `<f>` as it is given; so does
       // the core's `CellValue`, which is the stored form (apps/docs/migration.md).
       formula: value.formula,
       ...(array === undefined ? {} : { array }),
-      ...(result.kind === 'empty' ? {} : { result }),
+      ...(result === undefined ? {} : { result }),
     };
   }
-  throw new XcellError(
+  // Two more that ExcelJS has a meaning for, which reach here only where
+  // they cannot be written.
+  if ('sharedFormula' in value || 'sharedString' in value)
+    throw unwritten(value);
+  return { kind: 'string', value: jsonOf(value) };
+}
+
+/**
+ * The text of an object that is no value of ExcelJS's: its JSON, which is
+ * what ExcelJS puts in the file (4.4.0 measured, 2027-01-02).
+ */
+function jsonOf(value: unknown): string {
+  let text: string | undefined;
+  try {
+    text = JSON.stringify(value);
+  } catch {
+    // A `bigint`, or an object that holds itself.
+  }
+  if (text === undefined)
+    throw new XcellError(
+      `@xcelljs/compat does not write a value with no JSON of its own (${typeof value})`,
+    );
+  return text;
+}
+
+/**
+ * A value inside another one: a formula's result, or the text of a link.
+ * ExcelJS cannot write any other object there, so it is refused.
+ */
+export function partOf(value: CompatCellValue): CellValue {
+  if (isPlainObject(value)) throw unwritten(value);
+  return toCoreValue(value);
+}
+
+/** What a formula's cell caches, or `undefined` for no result. */
+export function toCoreResult(
+  value: CompatResult | undefined,
+): Exclude<CellValue, FormulaValue> | undefined {
+  const result = partOf(value);
+  if (result.kind === 'formula')
+    throw new XcellError('a formula result cannot be another formula');
+  return result.kind === 'empty' ? undefined : result;
+}
+
+/** Whether ExcelJS would write this as JSON text. */
+function isPlainObject(value: CompatCellValue): boolean {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    !(value instanceof Date) &&
+    !VALUE_KEYS.some((key) => key in value)
+  );
+}
+
+/** The keys that make an object a value of ExcelJS's. */
+const VALUE_KEYS = ['error', 'richText', 'hyperlink', 'formula'];
+
+export function unwritten(value: unknown): XcellError {
+  return new XcellError(
     `@xcelljs/compat does not write this value: ${JSON.stringify(value)}`,
   );
 }
@@ -134,23 +203,6 @@ export function toCoreValue(value: CompatCellValue): CellValue {
  * cell's group, which the sheet does, so it never reaches
  * {@link toCoreValue}.
  */
-/**
- * Whether this is the value that writes a formula and says which cells
- * read it (`{formula, shareType: 'shared', ref}`). The group is the
- * sheet's to write, so it never reaches {@link toCoreValue}.
- */
-export function isSharedMasterValue(
-  value: CompatCellValue,
-): value is CompatFormulaValue & { ref: string } {
-  return (
-    typeof value === 'object' &&
-    value !== null &&
-    'formula' in value &&
-    value.shareType === 'shared' &&
-    value.ref !== undefined
-  );
-}
-
 export function isSharedFormulaValue(
   value: CompatCellValue,
 ): value is CompatSharedFormulaValue {
@@ -163,19 +215,21 @@ export function isSharedFormulaValue(
 }
 
 /**
- * The range an ExcelJS formula value fills, for the one kind compat can
- * write. A `'shared'` group needs the `si` number the core keys it by,
- * which ExcelJS does not carry, so writing one is refused rather than
- * quietly written as a formula of its own.
+ * The range an ExcelJS formula value fills: an array formula's. A
+ * `'shared'` one writes its own cell and no other, as ExcelJS does (4.4.0
+ * measured, 2027-01-02) — the cells of its `ref` read it once they say so
+ * themselves (`{sharedFormula}`), and until then hold what they held.
  */
 function toArray(
   value: CompatFormulaValue,
 ): { readonly ref: string } | undefined {
-  if (value.shareType === undefined) {
-    if (value.ref === undefined) return undefined;
-    throw new XcellError(
-      'a formula with a `ref` needs `shareType: "array"` to say what the range is for',
-    );
+  // A `ref` alone says nothing: ExcelJS writes a formula of its own, and
+  // the cells of the range stay as they were (4.4.0 measured, 2027-01-02).
+  if (value.shareType === undefined) return undefined;
+  if (value.shareType === 'shared') {
+    if (value.ref !== undefined && !parseRange(value.ref))
+      throw new XcellError(`invalid range: ${value.ref}`);
+    return undefined;
   }
   if (value.shareType !== 'array')
     throw new XcellError(
@@ -209,7 +263,9 @@ export function fromCoreValue(
     formula: value.formula,
     ...tail,
     ...(value.array === undefined
-      ? {}
+      ? value.shared?.ref === undefined
+        ? {}
+        : { ref: value.shared.ref, shareType: 'shared' as const }
       : { ref: value.array.ref, shareType: 'array' as const }),
   };
 }

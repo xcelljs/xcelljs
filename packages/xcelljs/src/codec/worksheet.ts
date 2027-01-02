@@ -109,6 +109,16 @@ import {
   renameSheetReferences,
 } from './sheet-copy';
 import { readAutoFilter } from './sheet-settings';
+import {
+  copySparklines,
+  dropSparklineSheet,
+  shiftSparklines,
+  sparklineEdits,
+  sparklineFormulas,
+  sparklinesMeet,
+  sparklinesRefusal,
+  sparklinesRest,
+} from './sparklines';
 import { copySqrefs, shiftSqrefs, sqrefsRefusal } from './sqrefs';
 import { setAttribute } from './styles';
 import {
@@ -123,6 +133,10 @@ import {
   renameTableReferences,
 } from './tables';
 import { opened } from './tag';
+import {
+  validationExtensions,
+  validationExtensionsRest,
+} from './validation-extensions';
 import { Validations } from './validations';
 import { movedAnchorCells } from './vml';
 import { decodeXstring } from './xstring';
@@ -256,10 +270,11 @@ function goingOn(
 /** What decoding needs: styles are optional because a new, empty sheet has no cells. */
 export type DecodeContext = Omit<SheetContext, 'styles'> & {
   /**
-   * Told how many more cells a sheet read whole keeps with each row; it may
+   * Told with each row a sheet read whole keeps: how many more cells that
+   * makes, how many the row holds, and how many rows there are. It may
    * throw to stop there.
    */
-  readonly keeping?: (cells: number) => void;
+  readonly keeping?: (more: number, inRow: number, rows: number) => void;
   readonly styles?: StylesPart;
 };
 
@@ -352,6 +367,8 @@ const FOLLOWS_ROWS = new Set([
   'tableParts',
   'drawing',
   'legacyDrawing',
+  // The pictures of a header or footer, which stand on the page.
+  'legacyDrawingHF',
   'printOptions',
   'pageMargins',
   'pageSetup',
@@ -468,6 +485,9 @@ export class WorksheetPart {
     this.changes++;
   }
 
+  /** How often {@link shiftAxis} or {@link moveBlockCells} has moved cells. */
+  moves = 0;
+
   /**
    * How many edits the sheet's own markup and its merges have taken. It
    * only grows, so anything worked out from the sheet — an index of where
@@ -547,6 +567,10 @@ export class WorksheetPart {
     return (this.validationTable ??= new Validations(
       this.section('dataValidations'),
       this.ns,
+      {
+        read: () => this.section('extLst'),
+        write: (markup) => this.replaceSection('extLst', markup),
+      },
     ));
   }
 
@@ -628,6 +652,14 @@ export class WorksheetPart {
   private refuseStrictEdit(): void {
     if (this.ns.strict)
       throw new WriteError('editing Strict OOXML workbooks is not supported');
+  }
+
+  /** Whether the sheet's `<extLst>` holds data validations (see {@link Validations}). */
+  private hasValidationExtensions(): boolean {
+    const written = this.section('extLst');
+    return (
+      !!written && validationExtensions(written, this.ns.bindings).length > 0
+    );
   }
 
   /** Whether the sheet's `<extLst>` holds an Excel 2010 conditional format. */
@@ -806,7 +838,12 @@ export class WorksheetPart {
       // A row holds memory of its own, so an empty one counts as a cell.
       const had = before ? Math.max(1, before.cells.size) : 0;
       const kept = before ? goingOn(index, before, row, outer) : row;
-      context.keeping?.(Math.max(1, kept.cells.size) - had);
+      const inRow = kept.cells.size;
+      context.keeping?.(
+        Math.max(1, inRow) - had,
+        inRow,
+        before ? rows.size : rows.size + 1,
+      );
       rows.set(index, kept);
     });
     decoder.write(text);
@@ -884,7 +921,10 @@ export class WorksheetPart {
     const newArray = checkCell(row, col, value);
     // An absent cell is guarded too: an array formula's range may not have its
     // member cells written yet.
-    this.checkFormulaEdit(row, col, existing);
+    // A group's anchor written back with another result: the cells that
+    // share its formula read it just as before.
+    if (existing === undefined || !sameAnchor(existing.value, value))
+      this.checkFormulaEdit(row, col, existing);
     // As with a totals cell: a header cell comes to hold a column's name,
     // or to let go of it, only in a step that writes the part with it.
     if (!fromTable) this.checkHeaderEdit(row, col, value);
@@ -1120,7 +1160,7 @@ export class WorksheetPart {
       if (local !== undefined && FOLLOWS_ROWS.has(local)) continue;
       if (local === 'extLst') {
         // Excel 2010 rules, sparklines and slicers keep their ranges here.
-        const ext = cfExtensionsRest(this.section('extLst')!, this.ns.bindings);
+        const ext = this.extensionsRest();
         if (/sqref|<[\w.-]*:?f>|sparkline|slicer/i.test(ext))
           blockers.push('extensions (Excel 2010 rules, sparklines, slicers)');
         continue;
@@ -1388,6 +1428,23 @@ export class WorksheetPart {
     const { validations, formats } = this.ruleModels();
     for (const formula of validations?.formulas() ?? []) yield formula;
     for (const formula of formats?.formulas() ?? []) yield formula;
+    const ext = this.section('extLst');
+    if (ext) yield* sparklineFormulas(ext, this.ns.bindings);
+  }
+
+  /** The `<extLst>` without what xcelljs moves of it, or `''`. */
+  private extensionsRest(): string {
+    const ext = sparklinesRest(
+      this.section('extLst') ?? '<extLst/>',
+      this.ns.bindings,
+    );
+    return (
+      ext &&
+      cfExtensionsRest(
+        validationExtensionsRest(ext, this.ns.bindings) || '<extLst/>',
+        this.ns.bindings,
+      )
+    );
   }
 
   /** Formula texts on this sheet, for checking an edit before making it. */
@@ -1400,17 +1457,14 @@ export class WorksheetPart {
 
   /**
    * Whether the parts of this sheet's `<extLst>` that xcelljs only keeps
-   * (`x14` data validations, sparklines, anything unknown) mention a sheet
-   * by name: their formulas would have to follow its rows, and nothing
-   * moves them. The Excel 2010 conditional formats are not among them any
-   * more: theirs follow (see {@link shiftRules}).
+   * (anything unknown) mention a sheet by name:
+   * their formulas would have to follow its rows, and nothing moves them.
+   * The Excel 2010 conditional formats, the data validations and the
+   * sparklines are not among them: theirs follow (see {@link shiftRules}).
    */
   extensionsMention(name: string): boolean {
-    const section = this.section('extLst');
-    if (!section) return false;
-    // The conditional formats xcelljs moves read what they like: their
-    // formulas follow an edit on the sheet they name (see {@link shiftRules}).
-    const ext = cfExtensionsRest(section, this.ns.bindings);
+    const ext = this.extensionsRest();
+    if (!ext) return false;
     const key = name.toLowerCase();
     const quoted = key.replace(/'/g, "''");
     const { text } = readMentions(ext);
@@ -1424,14 +1478,20 @@ export class WorksheetPart {
 
   /**
    * Whether anything in this sheet's `<extLst>` names a sheet — the
-   * Excel 2010 conditional formats included, which no rename rewrites.
+   * Excel 2010 conditional formats included, which no rename rewrites;
+   * the data validations and the sparklines are left out, which one does.
    */
   extensionsName(name: string): boolean {
     const section = this.section('extLst');
     if (!section) return false;
     const key = name.toLowerCase();
     const quoted = key.replace(/'/g, "''");
-    const { text } = readMentions(section);
+    const rest = validationExtensionsRest(
+      sparklinesRest(section, this.ns.bindings) || '<extLst/>',
+      this.ns.bindings,
+    );
+    if (!rest) return false;
+    const { text } = readMentions(rest);
     return text.includes(`${key}!`) || text.includes(`'${quoted}'!`);
   }
 
@@ -1519,6 +1579,9 @@ export class WorksheetPart {
     const { validations, formats } = this.ruleModels();
     validations?.mapFormulas(drop);
     formats?.mapFormulas(drop);
+    this.editExtensions((ext) =>
+      dropSparklineSheet(ext, this.ns.bindings, from),
+    );
   }
 
   /**
@@ -1553,11 +1616,22 @@ export class WorksheetPart {
     const { validations, formats } = this.ruleModels();
     validations?.mapFormulas(rename);
     formats?.mapFormulas(rename);
+    this.editExtensions((ext) =>
+      splice(ext, sparklineEdits(ext, this.ns.bindings, rename)),
+    );
     // Where a link points inside the workbook is rewritten where the
     // element stands: a link over a range is one element, and what it
     // says besides its place stays with it.
     this.hyperlinks.mapLocations(rename);
     this.pictureLinks?.mapInternalLinks(rename);
+  }
+
+  /** Rewrites the `<extLst>` where there is one; left as it is, it stays as written. */
+  private editExtensions(edit: (ext: string) => string): void {
+    const ext = this.section('extLst');
+    if (!ext) return;
+    const changed = edit(ext);
+    if (changed !== ext) this.replaceSection('extLst', changed);
   }
 
   /**
@@ -1603,6 +1677,7 @@ export class WorksheetPart {
       validations?.checkShift(edit, scope) ??
       formats?.checkShift(edit, scope) ??
       this.checkCfExtensions(edit, scope) ??
+      this.checkSparklines(edit, scope) ??
       tables?.planShift(edit, scope).reason
     );
   }
@@ -1784,10 +1859,17 @@ export class WorksheetPart {
     // control to one it reads.
     if (this.hasDrawing || this.controlsSection())
       return `a sheet holds a drawing or a control, which cannot follow the cells it would move (${where})`;
-    // What a sheet keeps in its `<extLst>` — Excel 2010 rules, sparklines,
-    // x14 data validations — is moved only by row and column edits, and
-    // one of any sheet may read these cells.
-    if (this.hasCfExtensions() || this.extensionsMention(scope.sheet))
+    // What a sheet keeps in its `<extLst>` — Excel 2010 conditional
+    // formats, sparklines — is moved only by row and column edits, and one
+    // of any sheet may read these cells. Its data validations are judged
+    // with the others below.
+    const ext = this.section('extLst');
+    if (
+      this.hasCfExtensions() ||
+      this.extensionsMention(scope.sheet) ||
+      (ext &&
+        sparklinesMeet(ext, this.ns.bindings, scope.sheet, block, scope.own))
+    )
       return `a sheet holds an extension (an Excel 2010 rule, a sparkline), which cannot follow the cells it would move (${where})`;
     // A data table says which cells it reads in attributes of its own.
     if (scope.own && this.hasDataTable)
@@ -1927,6 +2009,7 @@ export class WorksheetPart {
   }
 
   moveBlockCells(move: BlockMove): void {
+    this.moves++;
     const taken: [number, number, CellRecord][] = [];
     for (const [from, to] of move.rows) {
       const record = this.rows.get(from);
@@ -2055,6 +2138,9 @@ export class WorksheetPart {
           this.conditionalFormats.takePriority(),
         ),
       );
+    this.editExtensions((rest) =>
+      shiftSparklines(rest, edit, scope, this.ns.bindings),
+    );
     // New table columns' header cells hold their names.
     for (const { row, col, name } of tables?.shift(edit, scope) ?? [])
       this.setCell(row, col, { kind: 'string', value: name });
@@ -2081,6 +2167,15 @@ export class WorksheetPart {
     );
   }
 
+  /** Says why the sparklines cannot follow a row or column edit, or `undefined`. */
+  private checkSparklines(
+    edit: AxisEdit,
+    scope: ShiftScope,
+  ): string | undefined {
+    const ext = this.section('extLst');
+    return ext && sparklinesRefusal(ext, edit, scope, this.ns.bindings);
+  }
+
   /** The rule models the sheet has: read already, or present in the file. */
   private ruleModels(): {
     validations: Validations | undefined;
@@ -2092,7 +2187,9 @@ export class WorksheetPart {
     return {
       validations:
         this.validationTable ??
-        (has('dataValidations') ? this.validations : undefined),
+        (has('dataValidations') || this.hasValidationExtensions()
+          ? this.validations
+          : undefined),
       // The Excel 2010 rules of the `<extLst>` are copied through the same
       // model, which a sheet may hold without a 2007 element of its own.
       formats:
@@ -2252,6 +2349,7 @@ export class WorksheetPart {
    * sheet's. Check with {@link checkEdit} first.
    */
   shiftAxis(edit: AxisEdit): void {
+    this.moves++;
     const rowAxis = edit.axis === 'row';
     if (rowAxis) {
       const rows = new Map<number, RowRecord>();
@@ -2608,6 +2706,16 @@ export class WorksheetPart {
       validations?.checkAround(insert, first, last, scope) ??
       formats?.checkAround(insert, first, last, scope);
     if (grown) return grown;
+    // A sparkline is copied from where the insert leaves it, so that is
+    // where it is read.
+    const ext = this.section('extLst');
+    const drawn = refusalOf(() => {
+      if (!ext) return;
+      const { bindings } = this.ns;
+      const moved = shiftSparklines(ext, insert, scope, bindings);
+      copySparklines(moved, taken, dRow, dCol, bindings);
+    });
+    if (drawn) return drawn;
     const tables =
       this.tableSet ?? (has('tableParts') ? this.tables : undefined);
     const inside = (range: CellRange) => {
@@ -2735,7 +2843,9 @@ export class WorksheetPart {
         (has('hyperlinks') ? this.hyperlinks : undefined),
       validations:
         this.validationTable ??
-        (has('dataValidations') ? this.validations : undefined),
+        (has('dataValidations') || this.hasValidationExtensions()
+          ? this.validations
+          : undefined),
       // The Excel 2010 rules of the `<extLst>` are copied through the same
       // model, which a sheet may hold without a 2007 element of its own.
       formats:
@@ -2987,6 +3097,9 @@ export class WorksheetPart {
         'extLst',
         copyCfExtensions(this.section('extLst')!, extensions, this.ns.bindings),
       );
+    this.editExtensions((ext) =>
+      copySparklines(ext, source, dRow, dCol, this.ns.bindings),
+    );
     // The drawing and notes were read by checkCopy when the sheet has any.
     this.drawingSet?.copy(axis, first, first + count - 1, d);
     const notes = this.noteSet;
@@ -3083,6 +3196,14 @@ export class WorksheetPart {
     if (written === undefined) return this.deepestOutline(axis);
     if (declared || !this.outlineChanged) return Number(written);
     return this.deepestOutline(axis);
+  }
+
+  /**
+   * The outline depth the sheet's own `<sheetFormatPr>` says, read from the
+   * file or set; 0 where it says none, however deep the groups go.
+   */
+  saidOutlineLevel(axis: 'row' | 'column'): number {
+    return Number(this.sheetFormatAttribute(outlineLevelAttribute(axis)) ?? 0);
   }
 
   /** The deepest group (outline) level any row or column is in; 0 when none is grouped. */
@@ -3687,6 +3808,18 @@ type RankedEdit = [rank: number, edit: Edit];
 
 function rank(local: string): number {
   return WORKSHEET_ORDER.indexOf(local);
+}
+
+/** Whether both are the anchor of one shared formula group, results aside. */
+function sameAnchor(a: CellValue, b: CellValue): boolean {
+  return (
+    a.kind === 'formula' &&
+    b.kind === 'formula' &&
+    a.shared?.ref !== undefined &&
+    a.shared.index === b.shared?.index &&
+    a.shared.ref === b.shared.ref &&
+    a.formula === b.formula
+  );
 }
 
 /**

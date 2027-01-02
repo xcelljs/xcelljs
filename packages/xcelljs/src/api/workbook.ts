@@ -38,6 +38,14 @@ export interface ReadLimits extends ZipReadLimits {
    * count: it holds one row at a time.
    */
   maxCells: number;
+  /**
+   * How many rows one sheet may hold, all an Excel sheet has unless said
+   * otherwise. The rows the file writes are counted, not how far down
+   * they reach. Kept by {@link Workbook.read} only, as `maxCells` is.
+   */
+  maxRows: number;
+  /** How many cells one row may hold, counted and kept in the same way. */
+  maxRowCells: number;
 }
 
 /**
@@ -68,9 +76,7 @@ export class Workbook {
       input,
       options.limits ? { limits: options.limits } : {},
     );
-    return new Workbook(
-      await SpreadsheetDocument.open(pkg, options.limits?.maxCells),
-    );
+    return new Workbook(await SpreadsheetDocument.open(pkg, options.limits));
   }
 
   /** Worksheets in tab order. Chartsheets and dialog sheets are preserved but not listed. */
@@ -167,6 +173,38 @@ export class Workbook {
     const handle = this.document.sheet(name);
     if (!handle) throw new XcellError(`no sheet named "${name}"`);
     this.document.removeSheet(handle);
+  }
+
+  /**
+   * Puts worksheet `name` (case-insensitive) at `to`, counting from 0 as
+   * {@link sheets} does; the others keep their order. What belongs to a
+   * sheet goes with it, and the sheet a window opens on stays that one.
+   *
+   * A reference spanning sheets (`First:Last!A1`) reads the sheets that
+   * stand between the two, as in Excel. A move that would put its last
+   * sheet before its first is refused and nothing is changed.
+   */
+  moveSheet(name: string, to: number): void {
+    const handle = this.document.sheet(name);
+    if (!handle) throw new XcellError(`no sheet named "${name}"`);
+    // A window saying nothing opens on the first sheet, and Excel writes
+    // that sheet as picked. Once another comes first, the window has to
+    // say so: Excel would open the two picked together, and what is typed
+    // into the one would go into both.
+    const first = this.document.sheets[0]!;
+    this.document.moveSheet(handle, to);
+    const activeTab = this.document.sheets.indexOf(first);
+    if (activeTab === 0) return;
+    if (!this.wrap(first)?.views.some((view) => view.selected)) return;
+    const { workbook } = this.document;
+    const views: readonly WorkbookViewLike[] =
+      workbook.views.length === 0 ? [{}] : workbook.views;
+    workbook.setViews(
+      views.map((view) => ({
+        ...view,
+        activeTab: view.activeTab ?? activeTab,
+      })),
+    );
   }
 
   /**
@@ -389,6 +427,14 @@ export class Workbook {
   set digitWidth(pixels: number) {
     checkDigitWidth(pixels);
     this.document.styles.digitWidth = pixels;
+  }
+
+  /**
+   * @internal Which built-in number format a date with a time of day is
+   * given where its cell has none (`22`, the date and the time).
+   */
+  set dateTimeFormat(id: number) {
+    this.document.styles.dateTimeFormat = id;
   }
 
   /** Whether anything changed since the workbook was read. */

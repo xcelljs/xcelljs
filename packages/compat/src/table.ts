@@ -9,7 +9,7 @@ import type {
 
 import type { DeepReadonly } from './frozen';
 import type { CompatStyle } from './style';
-import type { CompatCellValue } from './value';
+import type { CompatCellValue, CompatResult } from './value';
 
 import {
   XcellError,
@@ -21,6 +21,7 @@ import {
 
 import { deepFreeze } from './frozen';
 import { definePending } from './pending';
+import { toCoreResult } from './value';
 
 /**
  * What a column puts in the totals row. The names are the file's own, and
@@ -90,6 +91,11 @@ export interface TableColumnLike {
   /** The formula of a `'custom'` function, without the leading `=`. */
   totalsRowFormula?: string | undefined;
   /**
+   * What the total comes to, kept in its cell for a program that reads the
+   * file without calculating. Excel works it out again on opening.
+   */
+  totalsRowResult?: CompatResult | undefined;
+  /**
    * A format for the column's cells, as `cell.style` takes one. ExcelJS
    * puts it on the header cell, the data cells the rows give and the
    * totals cell, and so does compat. It is **not** carried on the table
@@ -122,7 +128,7 @@ export interface TableLike {
   ref: string;
   columns: readonly TableColumnLike[];
   /** The data rows, which `addTable` writes to the sheet. */
-  rows: readonly (readonly CompatCellValue[])[];
+  rows: readonly (readonly unknown[])[];
   headerRow?: boolean | undefined;
   totalsRow?: boolean | undefined;
   style?: TableStyleLike | undefined;
@@ -168,6 +174,7 @@ const COLUMN_KEYS = [
   'totalsRowLabel',
   'totalsRowFunction',
   'totalsRowFormula',
+  'totalsRowResult',
   'style',
 ] as const;
 /** What a column's `style` may hold: a cell's format, part by part. */
@@ -204,6 +211,11 @@ export interface TablePlan {
   readonly footprint: [number, number][];
   /** Cells the core will write itself, which have to be free first. */
   readonly clear: [number, number][];
+  /**
+   * The one empty row a table given no rows is made with, as Excel makes
+   * one: nothing may stand in it yet.
+   */
+  readonly blank: number | undefined;
   /** The data rows, at the cells they land on. */
   readonly data: { row: number; col: number; value: CompatCellValue }[];
   /**
@@ -216,6 +228,8 @@ export interface TablePlan {
   readonly styles: readonly (
     readonly (readonly [string, unknown])[] | undefined
   )[];
+  /** What the totals are said to come to, for the cells the core writes. */
+  readonly results: readonly TableResultEdit[];
   /** Where the table lands, header and totals rows included. */
   readonly range: { top: number; left: number; bottom: number; right: number };
 }
@@ -251,16 +265,13 @@ export function planTable(table: TableLike): TablePlan {
     throw new XcellError('a table needs column definitions');
   if (!Array.isArray(rows))
     throw new XcellError('a table needs row definitions');
-  // Excel keeps at least one data row in a table, and the core turns down
-  // a table without one. Said here rather than left to the range: with no
-  // header row and no totals row either, the range would run backwards
-  // (ExcelJS wrote `ref="A2:B1"`, which Excel cannot open — measured
-  // 4.4.0, 2026-11-27) and the core would read it the other way round,
-  // taking in the row above.
-  if (rows.length === 0)
-    throw new XcellError(
-      '@xcelljs/compat does not support a table with no rows of data yet; see https://xcelljs.github.io/xcelljs/migration',
-    );
+  // Excel keeps one empty row in a table with no data (16.118, measured
+  // 2027-01-02: that is what deleting every row leaves) and does not open
+  // a file whose table has none, which is what ExcelJS writes for it:
+  // `ref="A1:B1"`, or `ref="A2:B1"` with no header row (4.4.0, measured
+  // 2026-11-27). So that row is made, and the first row added takes it.
+  const height =
+    Math.max(rows.length, 1) + (headerRow ? 1 : 0) + (totalsRow ? 1 : 0);
   // ExcelJS takes the top-left cell out of whatever it is given and works
   // the rest out from the columns and rows: `ref: 'A1:B5'` on a table of
   // two rows came out as `A1:B3` (measured 4.4.0, 2026-11-27).
@@ -281,8 +292,12 @@ export function planTable(table: TableLike): TablePlan {
   // 2026-12-20: a file with the cells' formats and no `dxfId` keeps
   // every one, and one with the `dxfId` alone shows none).
   const styles = columns.map((column, i) => columnStyle(column.style, i));
+  // A result with no formula to go with is kept nowhere, as in ExcelJS.
+  const results = columns.flatMap((column, index) => {
+    const result = toCoreResult(column.totalsRowResult);
+    return result === undefined || !totalsRow ? [] : [{ index, result }];
+  });
   const width = columns.length;
-  const height = rows.length + (headerRow ? 1 : 0) + (totalsRow ? 1 : 0);
   const range = {
     top,
     left,
@@ -338,8 +353,10 @@ export function planTable(table: TableLike): TablePlan {
     },
     footprint,
     clear,
+    blank: rows.length > 0 ? undefined : range.top + (headerRow ? 1 : 0),
     data,
     styles,
+    results,
     range,
   };
 }
@@ -563,7 +580,16 @@ interface TableHost {
     totalsRow: boolean | undefined,
     headerRow: boolean | undefined,
     buttons: readonly TableButtonEdit[],
+    results: readonly TableResultEdit[],
   ): void;
+  tableTotalResult(name: string, index: number): CompatResult | undefined;
+}
+
+/** What one column's total comes to, by its place from 0. */
+export interface TableResultEdit {
+  readonly index: number;
+  /** `undefined` leaves the formula with no result, for Excel to work out. */
+  readonly result: ReturnType<typeof toCoreResult>;
 }
 
 /** What one column is to put in the totals row, by its place from 0. */
@@ -591,9 +617,20 @@ export type TableColumnEdit =
       readonly index: number;
       readonly name: string;
       readonly values: readonly CompatCellValue[];
+      readonly more: AddedColumn;
     }
   | { readonly kind: 'remove'; readonly index: number; readonly count: number }
   | { readonly kind: 'rename'; readonly index: number; readonly name: string };
+
+/** What a column going in brings besides its name and its values. */
+export interface AddedColumn {
+  readonly filterButton: boolean;
+  /** `undefined` for a column totalling nothing. */
+  readonly total: TableTotalInput | undefined;
+  readonly result: ReturnType<typeof toCoreResult>;
+  /** As in {@link TablePlan.styles}. */
+  readonly style: readonly (readonly [string, unknown])[];
+}
 
 /** A change that moves the columns beside it: everything but a rename. */
 export type TableColumnMove = Exclude<TableColumnEdit, { kind: 'rename' }>;
@@ -622,6 +659,11 @@ export interface PendingColumn {
    * `undefined` while nothing has asked.
    */
   button: { to: boolean } | undefined;
+  /**
+   * What its total is to come to once the commit runs, or `undefined`
+   * while nothing has asked.
+   */
+  result: { to: CompatResult | undefined } | undefined;
 }
 
 /**
@@ -643,6 +685,7 @@ interface WaitingAdd {
   readonly index: number;
   name: string;
   readonly values: CompatCellValue[];
+  readonly more: AddedColumn;
 }
 
 /** A change to which columns the table has, while it waits. */
@@ -784,6 +827,20 @@ export class TableColumn {
     );
   }
 
+  /** What the total comes to, as its cell holds it. */
+  get totalsRowResult(): CompatResult | undefined {
+    return this.table.resultOf(this.own, this.index);
+  }
+
+  /**
+   * Keeps a result beside the formula of the column's total. The sheet is
+   * not touched until `commit()`. Excel works it out again on opening, so
+   * it is for a program that reads the file without calculating.
+   */
+  set totalsRowResult(to: CompatResult | undefined) {
+    this.table.setResult(this.own, this.index, to);
+  }
+
   /** What the column is to put in the totals row, if it has been asked. */
   private get box(): { to: TotalsEdit | undefined } | undefined {
     return this.table.totalsOf(this.own);
@@ -830,7 +887,7 @@ export class Table {
    * {@link TableColumn} handed out earlier still names its own column
    * once others have come and gone around it, as ExcelJS's does.
    */
-  private columns: PendingColumn[] | undefined;
+  private changedColumns: PendingColumn[] | undefined;
   /** The name waiting for `commit()`, where one was given. */
   private renameTo: string | undefined;
   /**
@@ -855,7 +912,19 @@ export class Table {
   constructor(
     private readonly sheet: TableHost,
     private tableName: string,
+    /**
+     * Whether a single empty row is a table with no rows, as Excel keeps
+     * one, and not a row somebody put there.
+     */
+    private bare: boolean,
   ) {}
+
+  /** Whether the table has no rows, and only the empty one Excel keeps. */
+  private get empty(): boolean {
+    if (!this.bare) return false;
+    const rows = this.sheet.tableDataRows(this.tableName);
+    return rows.length === 1 && rows[0]!.every((value) => value === null);
+  }
 
   /**
    * @internal Said once the sheet has renamed the table: the object goes
@@ -980,6 +1049,31 @@ export class Table {
   }
 
   /**
+   * @internal What a column's total comes to: what the setter left there,
+   * or else what the cell holds. A total waiting to change has none yet.
+   */
+  resultOf(
+    own: PendingColumn | undefined,
+    index: number,
+  ): CompatResult | undefined {
+    if (own?.result !== undefined) return own.result.to;
+    if (own?.totals !== undefined) return undefined;
+    this.columnOf(own, index); // says so where there is no such column yet
+    return this.sheet.tableTotalResult(this.tableName, own!.was!);
+  }
+
+  /** @internal Takes down what a column's total comes to, for `commit()`. */
+  setResult(
+    own: PendingColumn | undefined,
+    index: number,
+    to: CompatResult | undefined,
+  ): void {
+    // Said now rather than halfway through a commit.
+    toCoreResult(to);
+    this.reached(own, index).result = { to };
+  }
+
+  /**
    * @internal Says what a column puts in the totals row once `commit()`
    * runs; `change` is given what the setters have left there so far, so
    * a function and the formula of a custom total can be set either way
@@ -1014,11 +1108,11 @@ export class Table {
   }
 
   /** The rows to change, read off the sheet the first time one is. */
-  private get rows(): CompatCellValue[][] {
+  private get changedRows(): CompatCellValue[][] {
     this.check();
     if (!this.pending) {
       this.stamp = this.sheet.tableStamp(this.tableName);
-      this.pending = this.sheet.tableDataRows(this.tableName);
+      this.pending = this.empty ? [] : this.sheet.tableDataRows(this.tableName);
       this.seeded = [...this.pending];
     }
     return this.pending;
@@ -1028,14 +1122,17 @@ export class Table {
    * Adds a row of data, at `rowNumber` counting from 0 or at the end.
    * The sheet is not touched until `commit()`, as in ExcelJS.
    */
-  addRow(values: CompatCellValue[], rowNumber?: number): void {
-    if (!Array.isArray(values))
+  addRow(given: readonly unknown[], rowNumber?: number): void {
+    if (!Array.isArray(given))
       throw new XcellError('a table row needs an array of values');
-    const rows = this.rows;
+    const values = given as CompatCellValue[];
+    const rows = this.changedRows;
     if (rowNumber === undefined) rows.push([...values]);
     else {
-      checkIndex(rowNumber, rows.length, 'rowNumber');
-      rows.splice(rowNumber, 0, [...values]);
+      // Past the last row is at the end, as in ExcelJS.
+      const at = Math.min(rowNumber, rows.length);
+      checkIndex(at, rows.length, 'rowNumber');
+      rows.splice(at, 0, [...values]);
     }
   }
 
@@ -1044,7 +1141,7 @@ export class Table {
    * sheet is not touched until `commit()`.
    */
   removeRows(rowIndex: number, count = 1): void {
-    const rows = this.rows;
+    const rows = this.changedRows;
     checkIndex(rowIndex, rows.length - 1, 'rowIndex');
     if (!Number.isInteger(count) || count < 1)
       throw new XcellError(`count must be a whole number from 1, not ${count}`);
@@ -1061,20 +1158,21 @@ export class Table {
     this.check();
     const held = this.model.columns.map((column) => column.name);
     if (
-      this.columns === undefined ||
+      this.changedColumns === undefined ||
       (this.stamp === undefined &&
-        (this.columns.length !== held.length ||
-          this.columns.some((column, at) => column.name !== held[at])))
+        (this.changedColumns.length !== held.length ||
+          this.changedColumns.some((column, at) => column.name !== held[at])))
     )
-      this.columns = held.map((name, at) => ({
+      this.changedColumns = held.map((name, at) => ({
         name,
         was: at,
         put: undefined,
         gone: false,
         totals: undefined,
         button: undefined,
+        result: undefined,
       }));
-    return this.columns;
+    return this.changedColumns;
   }
 
   /** The column names as they will be once the waiting changes have run. */
@@ -1088,22 +1186,20 @@ export class Table {
    * as in ExcelJS.
    *
    * `commit()` puts it in through the core's Insert, which moves the
-   * cells to its right along with everything that reads them, so only
-   * the column's name and its values can be given here: what a file
-   * keeps per column and the core writes only as a table is made —
-   * `filterButton`, and anything about the totals row — is refused by
-   * name rather than quietly dropped (apps/docs/migration.md).
+   * cells to its right along with everything that reads them.
    */
   addColumn(
     column: TableColumnLike,
-    values: CompatCellValue[] = [],
+    given: readonly unknown[] = [],
     index?: number,
   ): void {
+    const values = given as readonly CompatCellValue[];
     // The rows are read first, so a row changed after this one still
     // has a value for every column.
-    void this.rows;
+    void this.changedRows;
     const names = this.names;
-    const at = index ?? names.length;
+    // Past the last column is at the end, as in ExcelJS.
+    const at = Math.min(index ?? names.length, names.length);
     checkIndex(at, names.length, 'index');
     // An insert at a table's own left edge pushes the table along in the
     // core rather than widening it, so the first place is turned down
@@ -1115,6 +1211,7 @@ export class Table {
     if (!Array.isArray(values))
       throw new XcellError('a table column needs an array of values');
     const name = columnNameOf(column);
+    const more = addedColumn(column, at);
     if (names.some((held) => held.toLowerCase() === name.toLowerCase()))
       throw new XcellError(
         `table "${this.tableName}" already has a column called ${JSON.stringify(name)}: Excel repairs a file whose table names one twice`,
@@ -1124,6 +1221,7 @@ export class Table {
       index: at,
       name,
       values: [...values],
+      more,
     };
     this.columnEdits.push(made);
     this.waiting.splice(at, 0, {
@@ -1133,6 +1231,7 @@ export class Table {
       gone: false,
       totals: undefined,
       button: undefined,
+      result: undefined,
     });
     this.spliceRows(at, 0, values);
   }
@@ -1142,7 +1241,7 @@ export class Table {
    * is not touched until `commit()`.
    */
   removeColumns(index: number, count = 1): void {
-    void this.rows;
+    void this.changedRows;
     const names = this.names;
     checkIndex(index, names.length - 1, 'index');
     if (!Number.isInteger(count) || count < 1)
@@ -1199,7 +1298,7 @@ export class Table {
    */
   commit(): void {
     this.check();
-    const columns = this.columns;
+    const columns = this.changedColumns;
     const renames =
       columns === undefined
         ? []
@@ -1250,6 +1349,32 @@ export class Table {
               ? []
               : [{ index: column.was, on: column.button.to }],
           );
+    const results =
+      columns === undefined
+        ? []
+        : columns.flatMap((column, at) => {
+            if (column.result === undefined) return [];
+            const total =
+              column.totals === undefined
+                ? this.columnOf(column, at).totalsRowFunction
+                : column.totals.to?.function;
+            if (total === undefined || !this.model.totalsRow)
+              throw new XcellError(
+                `column "${column.name}" of table "${this.tableName}" adds nothing up in a totals row, so there is no cell to keep its \`totalsRowResult\` in`,
+              );
+            return [
+              { index: column.was!, result: toCoreResult(column.result.to) },
+            ];
+          });
+    if (
+      results.length > 0 &&
+      (this.columnEdits.length > 0 ||
+        totalsRow !== undefined ||
+        headerRow !== undefined)
+    )
+      throw new XcellError(
+        `cannot set a \`totalsRowResult\` of table "${this.tableName}" while a column goes in or out or a header or totals row is switched: commit that first, then the result`,
+      );
     if (totals.length > 0 && this.columnEdits.length > 0)
       throw new XcellError(
         `cannot change what a column of table "${this.tableName}" puts in the totals row while a column goes in or out: a total is said of the column at a place, and a column going in or out moves which column that is — commit the columns first, then the totals`,
@@ -1263,6 +1388,7 @@ export class Table {
       renames.length === 0 &&
       totals.length === 0 &&
       buttons.length === 0 &&
+      results.length === 0 &&
       this.pending === undefined &&
       this.renameTo === undefined &&
       this.styleEdit === undefined &&
@@ -1315,6 +1441,7 @@ export class Table {
       totalsRow,
       headerRow,
       buttons,
+      results,
     );
     // The columns stand where the commit leaves them, so a column handed
     // out before it still names its own.
@@ -1324,8 +1451,10 @@ export class Table {
         column.put = undefined;
         column.totals = undefined;
         column.button = undefined;
+        column.result = undefined;
       }
     this.columnEdits = [];
+    if (this.pending) this.bare = this.pending.length === 0;
     this.pending = undefined;
     this.seeded = undefined;
     this.stamp = undefined;
@@ -1478,7 +1607,7 @@ export class Table {
       throw new XcellError(
         `a table's theme must be the name of a built-in style or null, not ${JSON.stringify(to)}`,
       );
-    this.style('theme', to);
+    this.draw('theme', to);
   }
 
   get showFirstColumn(): boolean {
@@ -1486,7 +1615,7 @@ export class Table {
   }
 
   set showFirstColumn(to: boolean) {
-    this.style('showFirstColumn', flag('showFirstColumn', to));
+    this.draw('showFirstColumn', flag('showFirstColumn', to));
   }
 
   get showLastColumn(): boolean {
@@ -1494,7 +1623,7 @@ export class Table {
   }
 
   set showLastColumn(to: boolean) {
-    this.style('showLastColumn', flag('showLastColumn', to));
+    this.draw('showLastColumn', flag('showLastColumn', to));
   }
 
   get showRowStripes(): boolean {
@@ -1502,7 +1631,7 @@ export class Table {
   }
 
   set showRowStripes(to: boolean) {
-    this.style('showRowStripes', flag('showRowStripes', to));
+    this.draw('showRowStripes', flag('showRowStripes', to));
   }
 
   get showColumnStripes(): boolean {
@@ -1512,11 +1641,11 @@ export class Table {
   }
 
   set showColumnStripes(to: boolean) {
-    this.style('showColumnStripes', flag('showColumnStripes', to));
+    this.draw('showColumnStripes', flag('showColumnStripes', to));
   }
 
   /** Keeps one of the five waiting for `commit()`. */
-  private style<K extends keyof TableStyleEdit>(
+  private draw<K extends keyof TableStyleEdit>(
     key: K,
     to: TableStyleEdit[K],
   ): void {
@@ -1538,6 +1667,7 @@ export class Table {
    */
   get height(): number {
     if (this.pending) return this.pending.length;
+    if (this.empty) return 0;
     const { tableRef, headerRow, totalsRow } = this.model;
     const range = parseRange(tableRef)!;
     return (
@@ -1668,14 +1798,35 @@ for (const name of READ_ONLY)
   });
 
 /**
- * Column members ExcelJS writes on `commit()` that compat has nowhere to
- * put: `style` is a column's own format, which the core gives a table
- * only as it is made, and `totalsRowResult` is a value ExcelJS caches in
- * the totals cell — xcelljs does not calculate, and Excel fills it in as
- * it opens the file. ExcelJS has both as properties, so an assignment
- * that would be lost says so rather than landing on the object.
+ * What ExcelJS's `index.d.ts` declares on a table, by what it is made
+ * with, and its class does not have: reading one answers `undefined`, and
+ * what is assigned is never written (4.4.0 measured, 2027-01-02). An
+ * assignment that would be lost says what does the same.
  */
-const PENDING_COLUMN = ['style', 'totalsRowResult'] as const;
+const NOT_ON_A_TABLE = {
+  columns: '`addColumn`, `removeColumns` and `getColumn`',
+  rows: '`addRow` and `removeRows`',
+  style: '`theme`, `showRowStripes` and the three beside it',
+} as const;
+
+for (const [name, instead] of Object.entries(NOT_ON_A_TABLE))
+  Object.defineProperty(Table.prototype, name, {
+    configurable: true,
+    get: () => undefined,
+    set(): never {
+      throw new XcellError(
+        `@xcelljs/compat cannot change \`${name}\` on a table, and ExcelJS loses it: use ${instead}, then \`commit()\`; see https://xcelljs.github.io/xcelljs/migration`,
+      );
+    },
+  });
+
+/**
+ * What ExcelJS writes of a column on `commit()` and compat has nowhere to
+ * put: `style` is the column's own format, which the core gives a table
+ * only as it is made. ExcelJS has it as a property, so an assignment that
+ * would be lost says so rather than landing on the object.
+ */
+const PENDING_COLUMN = ['style'] as const;
 
 for (const name of PENDING_COLUMN)
   Object.defineProperty(TableColumn.prototype, name, {
@@ -1683,7 +1834,7 @@ for (const name of PENDING_COLUMN)
     get: () => undefined,
     set(): never {
       throw new XcellError(
-        `@xcelljs/compat cannot change \`${name}\` on a table column: a column's own format is the core's to write as the table is made, and xcelljs does not calculate, so there is nowhere to put either; see https://xcelljs.github.io/xcelljs/migration`,
+        `@xcelljs/compat cannot change \`${name}\` on a table column: a column's own format is the core's to write as the table is made; see https://xcelljs.github.io/xcelljs/migration`,
       );
     },
   });
@@ -1787,8 +1938,7 @@ function toWaitingTotal(
   };
 }
 
-/** A place in a list, as ExcelJS's table methods count them: from 0. */
-/** The name of a column to add, which is all `addColumn` takes. */
+/** The name of a column to add. */
 function columnNameOf(column: TableColumnLike): string {
   if (typeof column !== 'object' || column === null)
     throw new XcellError('a table column needs an object with a name');
@@ -1800,21 +1950,21 @@ function columnNameOf(column: TableColumnLike): string {
     throw new XcellError(
       'a table column name must have 1–255 characters, not only spaces',
     );
-  for (const held of [
-    'filterButton',
-    'totalsRowLabel',
-    'totalsRowFunction',
-    'totalsRowFormula',
-    'totalsRowResult',
-    'style',
-  ] as const)
-    if ((column as unknown as Record<string, unknown>)[held] !== undefined)
-      throw new XcellError(
-        `@xcelljs/compat cannot give a column added to a table its \`${held}\` yet: the core writes that as a table is made, not as a column goes in; see https://xcelljs.github.io/xcelljs/migration`,
-      );
   return name;
 }
 
+/** What a column to add brings with it, checked as `addTable` checks it. */
+function addedColumn(column: TableColumnLike, at: number): AddedColumn {
+  const { name: _, filterButton, ...total } = toCoreColumn(column, at, true);
+  return {
+    filterButton: filterButton === true,
+    total: Object.keys(total).length > 0 ? total : undefined,
+    result: toCoreResult(column.totalsRowResult),
+    style: columnStyle(column.style, at) ?? [],
+  };
+}
+
+/** A place in a list, as ExcelJS's table methods count them: from 0. */
 function checkIndex(given: number, last: number, what: string): void {
   if (!Number.isInteger(given) || given < 0 || given > last)
     throw new XcellError(

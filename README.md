@@ -36,9 +36,10 @@ and a codemod makes that change for you. See [Moving from ExcelJS](apps/docs/mig
 | Edits that break the file, such as overlapping tables | **refused**, with the cause    | written        |
 | Packages installed                                    | **1**                          | 193            |
 | Installed size                                        | **1.6 MB**                     | 35 MB          |
-| In a browser, gzipped                                 | **158 KB** (read, edit, write) | 249 KB         |
+| In a browser, gzipped                                 | **165 KB** (read, edit, write) | 248 KB         |
 | Streaming a million rows out                          | **8.7 s**, 193 MB of memory    | 18.5 s, 674 MB |
 | Streaming a million rows in                           | **8.7 s**, 172 MB of memory    | 12.0 s, 341 MB |
+| Streaming 100,000 rows out, no dates or formats       | 0.76 s, 109 MB of memory       | 0.80 s, 164 MB |
 | Changing 20 cells of a styled workbook                | **147 ms**                     | 262 ms         |
 | Building a styled workbook from nothing               | 175 ms                         | 165 ms         |
 
@@ -137,12 +138,16 @@ sheet.insertCopiedColumns('H', 'C');
 It works as in Excel. These follow an insert or a delete:
 
 - **formulas** on every sheet, defined names, merges, the autofilter, hyperlinks,
-  data validations, notes and pictures;
+  notes and pictures;
+- **data validations**, a dropdown whose list is on another sheet included, split where
+  their cells come to read different things;
 - **tables**: inserted columns become table columns (`Column1`, …), and references to
   deleted ones become `#REF!`;
 - **conditional formats**, the Excel 2010 rules (`x14`) of `<extLst>` included, split
   in place where their cells come to read different things. `removeConditionalFormat`
   takes the Excel 2010 rules with it as well;
+- **sparklines**, with what they read and their dates. One left reading nothing stays,
+  empty;
 - **charts** reading the sheet, with the points they had cached. One left reading
   nothing says `#REF!`;
 - **pivot tables**: the range the cache reads, and a pivot on the sheet with its page
@@ -154,7 +159,7 @@ It works as in Excel. These follow an insert or a delete:
 
 What cannot follow makes the edit throw, naming it, and nothing changes:
 
-- sparklines and other Excel 2010 parts of `<extLst>`;
+- slicers and other parts of `<extLst>` xcelljs does not model;
 - a conditional format that would split while the sheet holds Excel 2010 rules (Excel
   declines that too), or whose cells or thresholds hold markup xcelljs does not model;
 - an edit cutting through a pivot table (Excel refuses it too) or through several
@@ -173,6 +178,7 @@ What cannot follow makes the edit throw, naming it, and nothing changes:
   priority;
 - pictures, shapes, groups and form controls drawn over any of the copied rows or
   columns, each one whole even if only a part of it is over them;
+- sparklines drawn in them, in a group of their own;
 - a whole table, as a new one named as Excel names it (`Sales3`); part of a table, as
   plain cells.
 
@@ -185,6 +191,15 @@ inside a conditional format that would grow over them without covering what is
 copied, or inside a drawing that is itself being copied.
 
 <!-- #endregion row-edits -->
+
+### Ordering sheets
+
+```ts
+wb.moveSheet('Summary', 0); // the first tab; places count from 0
+```
+
+The names of a sheet, its print area and the tab a window has picked go with it. A move
+that would turn a reference spanning sheets (`First:Last!A1`) round is refused.
 
 ### Copying sheets
 
@@ -204,6 +219,7 @@ The copy takes:
 - pictures, shapes and groups, which share their images with the original;
 - charts, reading from the copy, and pivot tables, reading the same cache as the
   original;
+- sparklines, reading from the copy where they read the sheet itself;
 - form controls, linked to the cells of the copy;
 - the sheet's own defined names, the print area included, and a copy of each workbook
   name that refers to the sheet.
@@ -301,11 +317,13 @@ ws.columns = [
   { header: 'Name', key: 'name' },
 ];
 ws.addRow({ id: 1, name: 'Jo' });
-const bytes = await wb.xlsx.writeBuffer(); // a Uint8Array, not a Buffer
+const bytes = await wb.xlsx.writeBuffer(); // a Buffer in Node.js, a Uint8Array in a browser
 ```
 
-[Moving from ExcelJS](apps/docs/migration.md) says what to change by hand, what is still
-missing and where compat differs from ExcelJS on purpose.
+Of the tests ExcelJS 4.4.0 tests itself with, compat passes 203/269 (75.5%). Another 21 compare
+objects where the values are equal, and 25 write something compat refuses.
+[Moving from ExcelJS](apps/docs/migration.md) has the rest of them, and says what to change by hand,
+what is still missing and where compat differs on purpose.
 
 ### For coding agents
 

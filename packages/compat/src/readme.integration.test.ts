@@ -26,19 +26,11 @@ describe('README: Create a Workbook, Add a Worksheet', () => {
 
   it('runs the options the second parameter takes', () => {
     const workbook = new ExcelJS.Workbook();
-    // create a sheet with red tab colour. The README writes `FFC0000`,
-    // which is seven hex digits and so no colour at all: Excel reads the
-    // last six of them (`FC0000`, 16.115.2 measured 2026-12-03) and
-    // ExcelJS writes it out as it stands. compat refuses it the way it
-    // refuses every other hex that is not six or eight digits, so the
-    // colour here is the eight-digit one (apps/docs/migration.md).
-    expect(() =>
-      workbook.addWorksheet('Red', {
-        properties: { tabColor: { argb: 'FFC0000' } },
-      }),
-    ).toThrow(/invalid color/);
+    // create a sheet with red tab colour. The README writes seven hex
+    // digits, which Excel reads the last six of (`FC0000`, 16.115.2
+    // measured 2026-12-03), and so does compat (apps/docs/migration.md).
     const sheet = workbook.addWorksheet('My Sheet', {
-      properties: { tabColor: { argb: 'FFFC0000' } },
+      properties: { tabColor: { argb: 'FFC0000' } },
     });
     expect(sheet.properties.tabColor).toEqual({ argb: 'FFFC0000' });
   });
@@ -734,11 +726,9 @@ describe('README: Shared Formula', () => {
       sharedFormula: 'A2',
       result: 10,
     });
-    // ExcelJS writes the master alone and leaves the cells its `ref`
-    // names empty (4.4.0 measured, 2026-12-11); compat writes the group
-    // the `ref` names, so A3 and B3 read the master too.
-    expect(worksheet.getCell('B3').value).toEqual({ sharedFormula: 'A2' });
-    expect(worksheet.getCell('B3').formula).toBe('B2');
+    // The master is written alone, and the other cells its `ref` names
+    // stay as they were (4.4.0 measured, 2026-12-11).
+    expect(worksheet.getCell('B3').value).toBeNull();
   });
 
   it('runs the fill as written, with a list and with a function', async () => {
@@ -751,6 +741,8 @@ describe('README: Shared Formula', () => {
     expect(worksheet.getCell('A2').value).toEqual({
       formula: 'A1+1',
       result: 2,
+      shareType: 'shared',
+      ref: 'A2:A10',
     });
     expect(worksheet.getCell('A10').value).toEqual({
       sharedFormula: 'A2',
@@ -783,7 +775,12 @@ describe('README: Shared Formula', () => {
     const back = new ExcelJS.Workbook();
     await back.xlsx.load(bytes);
     const read = back.getWorksheet('S')!;
-    expect(read.getCell('B1').value).toEqual({ formula: 'A1*2', result: 2 });
+    expect(read.getCell('B1').value).toEqual({
+      formula: 'A1*2',
+      result: 2,
+      shareType: 'shared',
+      ref: 'B1:B3',
+    });
     expect(read.getCell('B3').value).toEqual({
       sharedFormula: 'B1',
       result: 6,
@@ -899,19 +896,16 @@ describe('README: Cell Comments', () => {
     expect(ws.getCell('B1').note).toEqual({ texts, ...box });
   });
 
-  it('refuses the Cell Comments Margins snippet rather than ignore it', () => {
-    // README: `ws.getCell('B1').note.margins = {insetmode: 'custom', …}`.
-    // ExcelJS hands back the note it holds, so that reaches the file
-    // there (measured 4.4.0, 2026-11-27). compat gives a copy, frozen, so
-    // this says so instead of doing nothing (apps/docs/migration.md).
+  it('runs the Cell Comments Margins snippet', () => {
     const ws = new ExcelJS.Workbook().addWorksheet('S');
     ws.getCell('B1').note = { texts: [{ font: { bold: true }, text: 'x' }] };
-    expect(() => {
-      (ws.getCell('B1').note as { margins?: unknown }).margins = {
-        insetmode: 'custom',
-        inset: [0.25, 0.25, 0.35, 0.35],
-      };
-    }).toThrow(TypeError);
+    (ws.getCell('B1').note as { margins?: unknown }).margins = {
+      insetmode: 'custom',
+      inset: [0.25, 0.25, 0.35, 0.35],
+    };
+    expect(ws.getCell('B1').note).toMatchObject({
+      margins: { insetmode: 'custom', inset: [0.25, 0.25, 0.35, 0.35] },
+    });
   });
 });
 
@@ -1043,8 +1037,6 @@ describe('README: File I/O — XLSX', () => {
   it('writes and loads a buffer', async () => {
     const workbook = new ExcelJS.Workbook();
     workbook.addWorksheet('S').getCell('A1').value = 'hello';
-    // ExcelJS gives a Node Buffer here; compat gives a Uint8Array
-    // (apps/docs/migration.md).
     const buffer = await workbook.xlsx.writeBuffer();
 
     const read = new ExcelJS.Workbook();
@@ -1199,30 +1191,23 @@ describe('README: Tables', () => {
     table.commit();
     expect(table.headerRow).toBe(true);
     // remove a column / insert one: these do carry now, through the
-    // core's own Insert and Delete. The README's new column also names a
-    // totals function, a totals formula, a totals result and a filter
-    // button, and a column going in cannot take those (apps/docs/migration.md).
+    // core's own Insert and Delete.
     // A removal goes in a commit of its own: the core cannot put a
     // column back as it was (apps/docs/migration.md).
     table.removeColumns(1, 1);
     table.commit();
     table = ws.getTable('MyTable')!;
-    const letter = {
-      name: 'Letter',
-      totalsRowFunction: 'custom',
-      totalsRowFormula: 'ROW()',
-      filterButton: true,
-    } as never;
-    // The README's own index is 2, which is past the end of the one
-    // column it has left; ExcelJS puts such a column at the end, and
-    // compat says so, as `addRow` does for a row (apps/docs/migration.md).
-    expect(() => table.addColumn(letter, ['a', 'b', 'c', 'd'], 2)).toThrow(
-      /index must be a whole number from 0 to 1, not 2/,
+    table.addColumn(
+      {
+        name: 'Letter',
+        totalsRowFunction: 'custom',
+        totalsRowFormula: 'ROW()',
+        totalsRowResult: 6,
+        filterButton: true,
+      },
+      ['a', 'b', 'c', 'd'],
+      2,
     );
-    expect(() => table.addColumn(letter, ['a', 'b', 'c', 'd'], 1)).toThrow(
-      /cannot give a column added to a table its `filterButton`/,
-    );
-    table.addColumn({ name: 'Letter' }, ['a'], 1);
     table.commit();
     expect(ws.getRow(1).values).toEqual([undefined, 'Date', 'Letter']);
     expect(ws.getRow(2).values[2]).toBe('a');
@@ -1232,30 +1217,22 @@ describe('README: Tables', () => {
     table.commit();
     expect(ws.getRow(1).values).toEqual([undefined, 'Date', 'Code']);
     const loose2 = table.getColumn(1) as unknown as Record<string, unknown>;
-    // The README's `filterButton` line carries now: this table has no
-    // filter, so the commit gives it one and the column draws a button.
-    expect(loose2['filterButton']).toBe(false);
-    table.getColumn(1).filterButton = true;
+    expect(loose2['filterButton']).toBe(true);
+    table.getColumn(1).filterButton = false;
     table.commit();
-    expect(table.getColumn(1).filterButton).toBe(true);
+    expect(table.getColumn(1).filterButton).toBe(false);
     expect(table.getColumn(0).filterButton).toBe(false);
-    // The other two have nowhere to read from, and say so when written.
-    for (const name of ['style', 'totalsRowResult']) {
-      expect(loose2[name]).toBeUndefined();
-      expect(() => {
-        loose2[name] = 'x';
-      }).toThrow(
-        new RegExp(
-          `@xcelljs/compat cannot change \`${name}\` on a table column`,
-        ),
-      );
-    }
+    // A format has nowhere to read from, and says so when written.
+    expect(loose2['style']).toBeUndefined();
+    expect(() => {
+      loose2['style'] = 'x';
+    }).toThrow(/@xcelljs\/compat cannot change `style` on a table column/);
     // The totals lines carry now, through the core: this table has no
-    // totals row, so the commit says where they would go
-    // (apps/docs/migration.md).
+    // totals row, so it keeps them for the day it has.
     const column = table.getColumn(1);
     column.totalsRowLabel = 'Totals';
-    expect(() => table.commit()).toThrow(/has no totals row/);
+    table.commit();
+    expect(table.getColumn(1).totalsRowLabel).toBe('Totals');
     // On a table that has one they go in, cell and table part together.
     const sheet = new ExcelJS.Workbook().addWorksheet('S');
     sheet.addTable({

@@ -2,6 +2,7 @@ import type { NewCfExtension } from '../codec/cf-extensions';
 import type {
   CfRule,
   ConditionalFormats,
+  ExtendedBar,
   Threshold,
 } from '../codec/conditional-formats';
 import type { StylesPart } from '../codec/styles';
@@ -18,6 +19,7 @@ import type {
 import { MAX_PRIORITY } from '../codec/cf-extensions';
 import { CFVO_TYPES, CF_TYPES } from '../codec/conditional-formats';
 import { cornerOf } from '../codec/ranges';
+import { serializeColor } from '../codec/style-xml';
 import { formatAddress } from '../model/address';
 import { toDisplayFormula, toStoredFormula } from '../model/formula';
 import { hasRelativeReference } from '../model/shift';
@@ -64,6 +66,13 @@ export interface ThresholdInput {
   /** Icon sets: a value equal to the threshold gets the higher icon (default `true`). */
   readonly gte?: boolean;
 }
+
+/**
+ * An end of a data bar. `autoMin` and `autoMax`, which Excel's dialog
+ * calls automatic, take in zero where the values do not reach it.
+ */
+export type BarThresholdInput =
+  ThresholdInput | { readonly type: 'autoMin' | 'autoMax' };
 
 /** How a `cellIs` rule can compare a cell with its formulas. */
 export const CELL_OPERATORS = [
@@ -229,8 +238,36 @@ export type ConditionalFormat =
       readonly type: 'dataBar';
       readonly color: Color;
       /** Low and high ends (default: min and max). */
-      readonly thresholds?: readonly [ThresholdInput, ThresholdInput];
+      readonly thresholds?: readonly [BarThresholdInput, BarThresholdInput];
       readonly showValue?: boolean;
+      /**
+       * What Excel has drawn since 2010. Saying any of it (or a threshold
+       * of `autoMin` or `autoMax`) writes the rule's 2010 half beside it;
+       * a bar saying none is drawn as Excel 2007 drew it, from a tenth of
+       * the cell to nine tenths and with no axis.
+       *
+       * Whether the color fades along the bar (default `true`).
+       */
+      readonly gradient?: boolean;
+      /** The shortest bar, as a percentage of the cell (default 0). */
+      readonly minLength?: number;
+      /** The longest (default 100). Excel draws 0–100 or 10–90 alone. */
+      readonly maxLength?: number;
+      /** The color of a line around the bar (default: no line). */
+      readonly border?: Color;
+      /**
+       * The color of a bar below zero, or `'same'` for the one the others
+       * have (default red, as Excel's dialog has it).
+       */
+      readonly negativeColor?: Color | 'same';
+      /** The line around a bar below zero (default `'same'`). */
+      readonly negativeBorder?: Color | 'same';
+      /** The color of the line at zero (default: Excel's own). */
+      readonly axisColor?: Color;
+      /** Where zero stands: by the values, in the middle, or nowhere. */
+      readonly axisPosition?: 'automatic' | 'middle' | 'none';
+      /** Which way the bars run (default: as the sheet reads). */
+      readonly direction?: 'context' | 'leftToRight' | 'rightToLeft';
     }
   | {
       readonly type: 'iconSet';
@@ -293,6 +330,7 @@ export function addConditionalFormats(
   // Excel and ExcelJS write one (4.4.0 measured, 2026-12-03).
   const extended: NewCfExtension[] = [];
   const plain: Unprioritized[] = [];
+  const twins: (string | undefined)[] = [];
   for (const { rule, style } of checked) {
     const priority = table.takePriority();
     if (needsExtension(rule)) {
@@ -302,14 +340,78 @@ export function addConditionalFormats(
       });
       continue;
     }
+    // A bar is written in both: what Excel 2007 reads of it, and the rest
+    // in an Excel 2010 rule the first one names.
+    const bar = rule.dataBar?.extended;
+    const twin = bar && table.takeExtensionId();
+    if (bar)
+      extended.push({
+        rule: extendedBar(bar, rule.dataBar!.showValue, twin!),
+        ranges,
+      });
+    twins.push(twin);
     plain.push({
       ...rule,
       priority,
       ...(style ? { dxfId: styles.internDifferentialStyle(style) } : {}),
     } as Unprioritized);
   }
-  if (plain.length > 0) table.add(ranges, plain as CfRule[]);
+  if (plain.length > 0) table.add(ranges, plain as CfRule[], twins);
   return extended;
+}
+
+/** The `<x14:cfRule>` a data bar names as its Excel 2010 half. */
+function extendedBar(
+  bar: ExtendedBar,
+  showValue: boolean | undefined,
+  id: string,
+): string {
+  const { border, negativeColor, negativeBorder, axisPosition } = bar;
+  const color = (name: string, value: Color) =>
+    serializeColor(`x14:${name}`, value);
+  const given: [string, string | false | undefined][] = [
+    ['minLength', String(bar.minLength)],
+    ['maxLength', String(bar.maxLength)],
+    ['showValue', showValue === false && '0'],
+    ['border', border !== undefined && '1'],
+    ['gradient', !bar.gradient && '0'],
+    ['direction', bar.direction !== 'context' && bar.direction],
+    ['negativeBarColorSameAsPositive', negativeColor === 'same' && '1'],
+    [
+      'negativeBarBorderColorSameAsPositive',
+      border !== undefined && negativeBorder !== 'same' && '0',
+    ],
+    ['axisPosition', axisPosition !== 'automatic' && axisPosition],
+  ];
+  // Every color is said, automatic or not: Excel reads the one it finds
+  // where the color below zero stands as that color, whatever its name
+  // (16.118, 2027-01-02: an axis color alone painted the bars).
+  return (
+    `<x14:cfRule type="dataBar" id="${id}"><x14:dataBar` +
+    given
+      .map(([name, value]) => (value ? ` ${name}="${value}"` : ''))
+      .join('') +
+    `>${bar.thresholds.map(extendedThreshold).join('')}` +
+    (border === undefined ? '' : color('borderColor', border)) +
+    (negativeColor === 'same'
+      ? ''
+      : color('negativeFillColor', negativeColor)) +
+    (border === undefined || negativeBorder === 'same'
+      ? ''
+      : color('negativeBorderColor', negativeBorder)) +
+    (axisPosition === 'none' ? '' : color('axisColor', bar.axisColor)) +
+    '</x14:dataBar></x14:cfRule>'
+  );
+}
+
+/** A threshold as Excel 2010 writes one: its value is an element. */
+function extendedThreshold(
+  threshold: ExtendedBar['thresholds'][number] & { readonly gte?: boolean },
+): string {
+  const tag = `<x14:cfvo type="${threshold.type}"${threshold.gte === false ? ' gte="0"' : ''}`;
+  return threshold.value === undefined
+    ? `${tag}/>`
+    : `${tag}><xm:f>${escapeText(threshold.value)}</xm:f></x14:cfvo>`;
 }
 
 /** Whether only Excel 2010's markup can say what this rule says. */
@@ -329,16 +431,7 @@ function extendedIconSet(
   const flag = (name: string, value: boolean | undefined, dflt: boolean) =>
     value === undefined || value === dflt ? '' : ` ${name}="${value ? 1 : 0}"`;
   const body =
-    set.thresholds
-      // Every one of an icon set's thresholds says a value: `min` and
-      // `max`, the two that say none, are not its to use.
-      .map(
-        (threshold) =>
-          `<x14:cfvo type="${threshold.type}"` +
-          (threshold.gte === false ? ' gte="0"' : '') +
-          `><xm:f>${escapeText(String(threshold.value))}</xm:f></x14:cfvo>`,
-      )
-      .join('') +
+    set.thresholds.map(extendedThreshold).join('') +
     (set.icons ?? [])
       .map(
         (icon) =>
@@ -492,13 +585,14 @@ function checkRule(
       if (typeof input.color !== 'object' || input.color === null)
         throw new TypeError('a data bar needs a color');
       checkFlag('showValue', input.showValue);
+      const extended = checkExtendedBar(input);
       return {
         rule: {
           type,
           formulas: [],
           dataBar: {
             thresholds: checkThresholds(
-              input.thresholds ?? [{ type: 'min' }, { type: 'max' }],
+              (input.thresholds ?? DEFAULT_ENDS).map(plainEnd),
               2,
               'a data bar',
             ),
@@ -506,6 +600,7 @@ function checkRule(
             ...(input.showValue === undefined
               ? {}
               : { showValue: input.showValue }),
+            ...(extended === undefined ? {} : { extended }),
           },
         },
       };
@@ -816,6 +911,91 @@ function checkThresholds(
     });
   }
   return out;
+}
+
+const DEFAULT_ENDS = [{ type: 'min' }, { type: 'max' }] as const;
+
+/** An end of a bar in the words Excel 2007 has. */
+function plainEnd(end: BarThresholdInput): ThresholdInput {
+  return end?.type === 'autoMin'
+    ? { type: 'min' }
+    : end?.type === 'autoMax'
+      ? { type: 'max' }
+      : (end as ThresholdInput);
+}
+
+/** What only Excel 2010 can say of a data bar, checked, if it says any. */
+function checkExtendedBar(
+  input: Extract<ConditionalFormat, { type: 'dataBar' }>,
+): ExtendedBar | undefined {
+  const ends = input.thresholds ?? DEFAULT_ENDS;
+  const automatic = (end: BarThresholdInput) =>
+    end?.type === 'autoMin' || end?.type === 'autoMax';
+  const said = [
+    input.gradient,
+    input.minLength,
+    input.maxLength,
+    input.border,
+    input.negativeColor,
+    input.negativeBorder,
+    input.axisColor,
+    input.axisPosition,
+    input.direction,
+  ].some((value) => value !== undefined);
+  if (!said && !ends.some(automatic)) return undefined;
+  checkFlag('gradient', input.gradient);
+  const { minLength = 0, maxLength = 100 } = input;
+  for (const [name, length] of Object.entries({ minLength, maxLength }))
+    if (!Number.isInteger(length) || length < 0 || length > 100)
+      throw new XcellError(
+        `a data bar's ${name} must be a whole number from 0 to 100, not ${length}`,
+      );
+  if (minLength > maxLength)
+    throw new XcellError(
+      `a data bar's minLength (${minLength}) is over its maxLength (${maxLength})`,
+    );
+  const oneOf = <T extends string>(
+    name: string,
+    value: T | undefined,
+    names: readonly T[],
+  ): T => {
+    if (value === undefined) return names[0]!;
+    if (!names.includes(value))
+      throw new XcellError(
+        `a data bar's ${name} must be one of ${names.join(', ')}`,
+      );
+    return value;
+  };
+  const color = (name: string, value: Color | 'same') =>
+    value === 'same' ? value : colorOf(name, value);
+  return {
+    thresholds: ends.map((end, at) =>
+      automatic(end)
+        ? { type: end.type as 'autoMin' | 'autoMax' }
+        : checkThresholds([ends[at] as ThresholdInput], 1, 'a data bar')[0]!,
+    ),
+    gradient: input.gradient ?? true,
+    minLength,
+    maxLength,
+    direction: oneOf('direction', input.direction, [
+      'context',
+      'leftToRight',
+      'rightToLeft',
+    ]),
+    axisPosition: oneOf('axisPosition', input.axisPosition, [
+      'automatic',
+      'middle',
+      'none',
+    ]),
+    border:
+      input.border === undefined ? undefined : colorOf('border', input.border),
+    negativeColor: color(
+      'negativeColor',
+      input.negativeColor ?? { rgb: 'FFFF0000' },
+    ),
+    negativeBorder: color('negativeBorder', input.negativeBorder ?? 'same'),
+    axisColor: colorOf('axisColor', input.axisColor ?? { auto: true }),
+  };
 }
 
 /** The icons a set draws where it does not draw its own, checked. */

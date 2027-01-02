@@ -10,22 +10,20 @@ import {
 
 /**
  * How ExcelJS names a range: `'A1:B2'`, a pair of corners, four numbers
- * (top, left, bottom, right), or any of those in one array (`Range` in
- * ExcelJS `lib/doc/range.js`). The corners may be the other way round; the
+ * (top, left, bottom, right), any of those in one array, or a range or its
+ * model (`{top, left, bottom, right}`) (`Range` in ExcelJS
+ * `lib/doc/range.js`). The corners may be the other way round; the
  * range is read as the rectangle between them.
  */
 export type RangeArgs = readonly unknown[];
 
 /** A cell as ExcelJS names one in a filter: `'A1'` or `{row, column}`. */
-export type FilterCorner =
-  string | { readonly row: number; readonly column: number };
+export type FilterCorner = string | { row: number; column: number };
 
 /**
- * A filtered range, as ExcelJS takes one. What a sheet gives back is
- * frozen, so the fields are read-only: a change has to be assigned.
+ * A filtered range, as ExcelJS takes one.
  */
-export type AutoFilter =
-  string | { readonly from: FilterCorner; readonly to: FilterCorner };
+export type AutoFilter = string | { from: FilterCorner; to: FilterCorner };
 
 /** The rectangle a filtered range names; nothing else is one. */
 export function toFilterRange(filter: AutoFilter): CellRange {
@@ -69,6 +67,10 @@ export function toRange(args: RangeArgs): CellRange {
           throw new XcellError(`invalid ${what}: ${value}`);
     return between({ row: top, col: left }, { row: bottom, col: right });
   }
+  if (args.length === 1 && isBlock(args[0])) {
+    const { top, left, bottom, right } = args[0];
+    return toRange([top, left, bottom, right]);
+  }
   throw new XcellError(
     `@xcelljs/compat takes a range as 'A1:B2', two corners or four numbers, not ${describe(args)}`,
   );
@@ -77,6 +79,14 @@ export function toRange(args: RangeArgs): CellRange {
 /** Whether a rectangle covers one cell only, which is no merge at all. */
 export function isSingle(range: CellRange): boolean {
   return range.top === range.bottom && range.left === range.right;
+}
+
+function isBlock(value: unknown): value is CellRange {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    ['top', 'left', 'bottom', 'right'].every((edge) => edge in value)
+  );
 }
 
 function isCorners(

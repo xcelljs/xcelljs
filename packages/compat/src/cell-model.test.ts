@@ -235,7 +235,7 @@ describe('a cell’s model', () => {
     // The style goes back to the workbook's own, as ExcelJS's setter
     // does; the note stays, as ExcelJS's setter leaves it (4.4.0
     // measured, 2026-12-07).
-    expect(cell.font).toBeNull();
+    expect(cell.font).toBeUndefined();
     expect(cell.note).toBe('kept');
   });
 
@@ -434,7 +434,7 @@ describe('a cell’s model', () => {
     cell.font = { bold: true };
     // Everything but the format says the same, so the format decides.
     cell.model = { address: 'A1', type: 2, value: 1, style: {} };
-    expect(cell.font).toBeNull();
+    expect(cell.font).toBeUndefined();
   });
 
   it('takes a whole model with a note and no style', () => {
@@ -450,7 +450,7 @@ describe('a cell’s model', () => {
     } as never;
     expect(cell.value).toEqual({ text: 't', hyperlink: 'https://e.com' });
     expect(cell.note).toBe('hi');
-    expect(cell.font).toBeNull();
+    expect(cell.font).toBeUndefined();
     // Two models that differ deep inside are not the same model.
     cell.model = {
       address: 'A1',
@@ -641,21 +641,15 @@ describe('a cell’s model', () => {
     ).toBeUndefined();
   });
 
-  it('hands over the format the cell hands over, frozen and all', () => {
+  it('hands over the format the cell hands over', () => {
     const ws = sheet();
     const cell = ws.getCell('A1');
     cell.value = 1;
     cell.font = { bold: true };
-    // `cell.style` is a frozen copy here, because a plain copy would
-    // take writes and do nothing with them (apps/docs/migration.md); the
-    // model hands over that same copy, so it says no out loud where
-    // ExcelJS would have written the file.
-    expect(() => {
-      cell.model.style.font!.italic = true;
-    }).toThrow(TypeError);
-    expect(cell.font).toEqual({ bold: true });
-    cell.model.style = { font: { bold: true, italic: true } };
+    cell.model.style.font!.italic = true;
     expect(cell.font).toEqual({ bold: true, italic: true });
+    cell.model.style = { font: { italic: true } };
+    expect(cell.font).toEqual({ italic: true });
   });
 
   it('is written through the sheet, so a date is still a date', () => {

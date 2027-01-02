@@ -3,7 +3,7 @@ import type { DrawingContext } from '../codec/drawing';
 import type { Hyperlink } from '../codec/hyperlinks';
 import type { NoteContext } from '../codec/notes';
 import type { DocumentProperties, PropertiesPatch } from '../codec/properties';
-import type { BuiltInName } from '../codec/workbook';
+import type { BuiltInName, SheetState } from '../codec/workbook';
 import type { RowRecord, SheetContext } from '../codec/worksheet';
 import type { Font } from '../model/style';
 import type { Color } from '../model/style';
@@ -55,6 +55,7 @@ import {
   type WorkbookView,
   type WorkbookViewLike,
   absoluteRange,
+  checkSheetState,
   quoteSheetName,
 } from '../codec/workbook';
 import { WorksheetPart, checkCell } from '../codec/worksheet';
@@ -120,7 +121,7 @@ export interface RowOptions {
   readonly row?: number;
   readonly height?: number;
   readonly hidden?: boolean;
-  /** Outline level 0–7. Set {@link SheetWriter.outlineLevelRow} first for levels above 0. */
+  /** Outline level 0–7. */
   readonly outlineLevel?: number;
   /** The row's default style (see {@link Row.style}). */
   readonly style?: StyleInput;
@@ -135,6 +136,11 @@ export interface WorkbookWriterOptions {
   readonly sharedStrings?: boolean;
   /** Write ZIP64 records so a sheet may exceed 4 GiB (compressed or not). Default `false`. */
   readonly zip64?: boolean;
+}
+
+export interface SheetWriterOptions {
+  /** Whether the sheet has a tab (see {@link Worksheet.state}). Default `'visible'`. */
+  readonly state?: SheetState | undefined;
 }
 
 /** Text is flushed to the ZIP stream in chunks of about this many characters. */
@@ -176,6 +182,7 @@ export class WorkbookWriter {
   private extendedProperties: ExtendedPropertiesPart | undefined;
   private readonly sheets: {
     name: string;
+    state: SheetState;
     partName: string;
     /** The highest window this sheet's views name, to keep one for it. */
     window: number;
@@ -244,6 +251,14 @@ export class WorkbookWriter {
     this.check();
     checkDigitWidth(pixels);
     this.styles.digitWidth = pixels;
+  }
+
+  /**
+   * @internal Which built-in number format a date with a time of day is
+   * given where its cell has none (`22`, the date and the time).
+   */
+  set dateTimeFormat(id: number) {
+    this.styles.dateTimeFormat = id;
   }
 
   /**
@@ -328,9 +343,11 @@ export class WorkbookWriter {
     return this.sheets.reduce((most, sheet) => Math.max(most, sheet.window), 0);
   }
 
-  /** Starts a sheet. The previous sheet must have been committed. */
-  addSheet(name: string): SheetWriter {
+  /** Starts a sheet, hidden where asked. The previous sheet must have been committed. */
+  addSheet(name: string, options: SheetWriterOptions = {}): SheetWriter {
     this.check();
+    const state = options.state ?? 'visible';
+    checkSheetState(state);
     if (this.open)
       throw new WriteError(
         `commit sheet "${this.open.name}" before adding another`,
@@ -339,10 +356,11 @@ export class WorkbookWriter {
     if (this.sheets.some((s) => s.name.toLowerCase() === name.toLowerCase()))
       throw new WriteError(`a sheet named "${name}" already exists`);
     const partName = `/xl/worksheets/sheet${this.sheets.length + 1}.xml`;
-    this.sheets.push({ name, partName, window: 0, names: new Map() });
+    this.sheets.push({ name, state, partName, window: 0, names: new Map() });
     this.open = new SheetWriter(
       this,
       name,
+      state,
       partName,
       this.options.zip64 === true,
     );
@@ -391,6 +409,10 @@ export class WorkbookWriter {
     if (this.zip.outputFailed) return await this.reportFailure();
     if (this.sheets.length === 0)
       throw new WriteError('a workbook needs at least one sheet');
+    if (this.sheets.every((sheet) => sheet.state !== 'visible'))
+      throw new WriteError(
+        'a workbook needs a sheet that is not hidden, and every sheet of this one is',
+      );
     // Nothing more is taken from here on, and said here rather than
     // after the open sheet's commit: the closing is awaited work, so a
     // caller that does not wait for it would otherwise be let in — to
@@ -539,7 +561,7 @@ export class WorkbookWriter {
   private finalParts(): [string, string][] {
     const workbook = this.workbook;
     const relationships = this.sheets.map((sheet, i) => {
-      workbook.addSheet(sheet.name, `rId${i + 1}`);
+      workbook.addSheet(sheet.name, `rId${i + 1}`).state = sheet.state;
       return {
         id: `rId${i + 1}`,
         type: `${REL}worksheet`,
@@ -695,6 +717,8 @@ export class SheetWriter {
   constructor(
     private readonly writer: WorkbookWriter,
     readonly name: string,
+    /** Whether the sheet has a tab, as it was added (see {@link Worksheet.state}). */
+    readonly state: SheetState,
     private readonly partName: string,
     private readonly zip64: boolean,
   ) {
@@ -864,7 +888,14 @@ export class SheetWriter {
     );
     this.part.replaceSection(
       'sheetViews',
-      writeSheetViews(this.part.section('sheetViews'), this.part.ns, checked),
+      writeSheetViews(
+        this.part.section('sheetViews'),
+        this.part.ns,
+        // A hidden sheet's tab cannot be picked (see `unpickedViews`).
+        this.state === 'visible'
+          ? checked
+          : checked.map((view) => ({ ...view, selected: false })),
+      ),
     );
   }
 
@@ -1111,7 +1142,7 @@ export class SheetWriter {
 
   /**
    * The highest row outline level this sheet will use (written ahead of the
-   * rows). Rows with a higher level are refused.
+   * rows). Excel groups the rows without it as well.
    */
   set outlineLevelRow(level: number) {
     checkOutlineLevel(level);
@@ -1298,14 +1329,10 @@ export class SheetWriter {
     if (options.height !== undefined) row.height = options.height;
     if (options.hidden !== undefined) row.hidden = options.hidden;
     if (options.outlineLevel !== undefined) {
-      const declared = Number(
-        this.part.sheetFormatAttribute('outlineLevelRow') ?? 0,
-      );
+      // The sheet may say how deep its rows go ahead of them, and need not:
+      // Excel looks at the rows, and shows the groups of a sheet that says
+      // nothing, or too little, all the same (Excel 16.118.1, 2027-01-02).
       checkOutlineLevel(options.outlineLevel);
-      if (options.outlineLevel > declared)
-        throw new WriteError(
-          `row ${index} has outline level ${options.outlineLevel}; set sheet.outlineLevelRow = ${options.outlineLevel} before the first row`,
-        );
       row.outlineLevel = options.outlineLevel;
     }
     if (options.style) row.style = options.style;

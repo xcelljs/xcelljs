@@ -1,20 +1,20 @@
 import type { Cell as CoreCell } from '@xcelljs/core';
 import type { ExcelDate } from '@xcelljs/core';
-import type { Protection } from '@xcelljs/core';
 import type { StyleInput } from '@xcelljs/core';
 
 import type { CompatFont } from './font';
-import type { CompatNote, CompatNoteRead } from './note';
+import type { CompatNote, CompatNoteObject, CompatNoteRead } from './note';
 import type {
   CompatAlignment,
   CompatBorders,
   CompatFillLike,
+  CompatProtection,
   CompatStyle,
 } from './style';
 import type { CompatDataValidation } from './validation';
 import type {
   CompatCellValue,
-  CompatFormulaValue,
+  CompatRichTextValue,
   CompatSharedFormulaValue,
 } from './value';
 import type { FormulaTypeValue, ValueTypeValue } from './value-type';
@@ -24,24 +24,11 @@ import type { Worksheet } from './worksheet';
 import { XcellError, columnName, parseRange } from '@xcelljs/core';
 
 import { type CompatCellModel, modelOf, writeCellModel } from './cell-model';
+import { Place, type Writable } from './live';
+import { LiveStyle, type PartName, patchOf } from './live-style';
 import { fromCoreNote, toCoreNote } from './note';
 import { definePending } from './pending';
-import {
-  alignmentOf,
-  borderOf,
-  fillOf,
-  fontOf,
-  fromCoreStyle,
-  fullPatch,
-  numFmtOf,
-  protectionOf,
-  replacedAlignment,
-  replacedBorder,
-  replacedFont,
-  replacedProtection,
-  toCoreFill,
-  toCoreStyle,
-} from './style';
+import { fullPatch, numFmtOf, toCoreStyle } from './style';
 import {
   fromCoreValidation,
   sameValidation,
@@ -51,7 +38,6 @@ import {
   fromCoreValue,
   isHyperlinkValue,
   isSharedFormulaValue,
-  isSharedMasterValue,
   toCoreValue,
 } from './value';
 import { FormulaType, ValueType } from './value-type';
@@ -240,15 +226,35 @@ export class Cell {
   get value(): CompatCellValue {
     const link = this.master.core.hyperlink;
     const target = this.linkTarget;
-    if (target === undefined)
-      return fromCoreValue(this.master.core.value, (index) =>
-        this.sheet.sharedAnchor(index),
-      );
+    if (target === undefined) {
+      const value = this.master.plainValue;
+      if (!isRichText(value)) return value;
+      const { master } = this;
+      return (master.rich ??= new Place<CompatRichTextValue>({
+        mark: () => this.marked(master.plainValue),
+        write: (changed) => master.putValue(changed),
+        name: () => `the value of ${this.address}`,
+      })).give(() => value);
+    }
     return {
       text: this.master.core.text,
       hyperlink: target,
       ...(link?.tooltip === undefined ? {} : { tooltip: link.tooltip }),
     };
+  }
+
+  private rich: Place<CompatRichTextValue> | undefined;
+
+  /** What the cell itself holds, without a link. */
+  private get plainValue(): CompatCellValue {
+    return fromCoreValue(this.core.value, (index) =>
+      this.sheet.sharedAnchor(index),
+    );
+  }
+
+  /** What a {@link Home} compares: this, and where the cells are. */
+  private marked(held: unknown): string {
+    return `${this.sheet.core.moves} ${JSON.stringify(held)}`;
   }
 
   /**
@@ -281,16 +287,15 @@ export class Cell {
   }
 
   set value(value: CompatCellValue) {
+    const { master } = this;
+    master.putValue(value);
+    master.rich?.assigned(value);
+  }
+
+  /** Writes a value to this cell, which no merge covers. */
+  private putValue(value: CompatCellValue): void {
     this.sheet.stillHere(this.core.row);
-    const master = this.master;
-    if (master !== this) {
-      master.value = value;
-      return;
-    }
-    // The two values that write a shared formula group reach further
-    // than this cell — the anchor's `ref` grows, the cells a `ref` names
-    // are written — so they are written together or not at all.
-    if (isSharedFormulaValue(value) || isSharedMasterValue(value)) {
+    if (isSharedFormulaValue(value)) {
       this.writeShared(value);
       return;
     }
@@ -313,7 +318,20 @@ export class Cell {
     const owned = this.core.hasOwnStyle;
     const before = this.core.value;
     try {
-      this.core.value = core;
+      // The formula other cells read from here, said again: they go on
+      // reading it, and only what it last came to is new.
+      if (
+        before.kind === 'formula' &&
+        before.shared?.ref !== undefined &&
+        core.kind === 'formula' &&
+        core.array === undefined &&
+        core.formula === before.formula
+      ) {
+        const { result: _was, ...rest } = before;
+        this.core.putAsRead(
+          core.result === undefined ? rest : { ...rest, result: core.result },
+        );
+      } else this.core.value = core;
       if (link !== undefined) this.core.hyperlink = link;
       // Only a link the cell itself carries: one on a range holding the
       // cell is not this cell's to take off, and writing a value into a
@@ -337,41 +355,23 @@ export class Cell {
   }
 
   /**
-   * Writes one of the two values that make a shared formula group: the
-   * cell reads another's formula (`{sharedFormula}`), or holds a formula
-   * and says which cells read it (`{formula, shareType: 'shared', ref}`).
-   * Either can reach cells of its own, so every cell it could touch goes
-   * back where any part of it is refused.
+   * Lets the cell read another's formula (`{sharedFormula}`). The cell
+   * holding it learns which cells read it, so both go back as they were
+   * where the value is refused.
    */
-  private writeShared(
-    value: CompatSharedFormulaValue | (CompatFormulaValue & { ref: string }),
-  ): void {
+  private writeShared(value: CompatSharedFormulaValue): void {
     const owned = this.core.hasOwnStyle;
-    const reach: [number, number][] = [[this.core.row, this.core.col]];
-    if (isSharedFormulaValue(value)) {
-      const anchor = this.sheet.getCell(value.sharedFormula);
-      reach.push([anchor.row, anchor.col]);
-    } else {
-      const box = parseRange(value.ref);
-      if (!box) throw new XcellError(`invalid range: ${value.ref}`);
-      for (let row = box.top; row <= box.bottom; row++)
-        for (let col = box.left; col <= box.right; col++)
-          reach.push([row, col]);
-    }
-    const before = this.sheet.snapshotCells(reach, true);
+    const { row, col } = this.core;
+    const anchor = this.sheet.getCell(value.sharedFormula);
+    const before = this.sheet.snapshotCells(
+      [
+        [row, col],
+        [anchor.row, anchor.col],
+      ],
+      true,
+    );
     try {
-      if (isSharedFormulaValue(value))
-        this.sheet.shareFormula(
-          value.sharedFormula,
-          this.core.row,
-          this.core.col,
-          value.result,
-        );
-      else {
-        const { ref, shareType: _shared, ...own } = value;
-        this.core.value = toCoreValue(own);
-        this.sheet.core.shareFormula(this.address, ref);
-      }
+      this.sheet.shareFormula(value.sharedFormula, row, col, value.result);
       // A link the cell carried is not this value's, as for any other
       // value written here.
       if (this.core.hasOwnHyperlink) this.core.hyperlink = undefined;
@@ -380,21 +380,23 @@ export class Cell {
       throw error;
     }
     this.own(owned);
-    // Every cell the group was written over, not only this one: what the
-    // sheet keeps of where its cells are would go on without the others.
-    for (const [row, col] of reach) this.sheet.cellWritten(row, col, false);
+    this.sheet.cellWritten(row, col, false);
   }
 
   /**
    * The text ExcelJS shows for the cell. A date is the JS `Date`'s own
    * `toString()`, which is what ExcelJS 4.4.0 gives (measured 2026-11-26),
-   * and so reads in the machine's time zone; everything else is the value
-   * as the file holds it.
+   * and so reads in the machine's time zone; a boolean is `true` or
+   * `false`. A formula says what it came to in the same way. An error, a
+   * zero and a `false` it came to are written out, where ExcelJS gives
+   * `[object Object]` and nothing (4.4.0 measured, 2027-01-02).
    */
   get text(): string {
     const master = this.master.core;
-    const value = master.value;
-    return value.kind === 'date' ? String(fromCoreValue(value)) : master.text;
+    const { value } = master;
+    const shown = value.kind === 'formula' ? value.result : value;
+    if (shown?.kind === 'date') return String(fromCoreValue(shown));
+    return shown?.kind === 'boolean' ? String(shown.value) : master.text;
   }
 
   /**
@@ -490,9 +492,7 @@ export class Cell {
    * what ExcelJS's `html` gives. It escapes what it is given each time,
    * so text that already holds an entity comes back escaped twice
    * (`&amp;` reads as `&amp;amp;`, 4.4.0 measured, 2026-12-06). The
-   * escaping is ExcelJS's, the text is compat's: where {@link text}
-   * differs from ExcelJS — a formula's date, boolean or error result —
-   * so does this (apps/docs/migration.md).
+   * escaping is ExcelJS's, the text is {@link text}.
    */
   get html(): string {
     let html = this.text;
@@ -517,7 +517,7 @@ export class Cell {
    * in here, and each part read back is `null` rather than missing.
    */
   get style(): CompatStyle {
-    return fromCoreStyle(this.shown, this.sheet.defaultStyle);
+    return this.live.style();
   }
 
   /**
@@ -592,61 +592,76 @@ export class Cell {
     this.core.style = toCoreStyle(style ?? {}, this.sheet.defaultStyle);
     this.sheet.cellStyled(this.core.row, this.core.col);
     this.sheet.unshare(this.core.row, this.core.col);
+    this.held?.styleAssigned(style);
   }
 
-  get numFmt(): string | null {
+  /** Writes one part of the format, and lets go of the one handed over. */
+  private put(name: PartName, value: CompatStyle[PartName] | null): void {
+    this.write(patchOf(name, value, this.sheet.defaultStyle));
+    this.held?.assigned(name, value);
+  }
+
+  /** The format as it is handed over, kept so that it is the same object. */
+  private get live(): LiveStyle {
+    return (this.held ??= new LiveStyle({
+      shown: () => this.shown,
+      fallback: () => this.sheet.defaultStyle,
+      moves: () => this.sheet.core.moves,
+      name: () => this.address,
+      changed: (_, patch) => this.write(patch),
+      assign: (name, value) =>
+        this.write(patchOf(name, value, this.sheet.defaultStyle)),
+    }));
+  }
+
+  private held: LiveStyle | undefined;
+
+  get numFmt(): string | undefined {
     return numFmtOf(this.shown, this.sheet.defaultStyle);
   }
 
   set numFmt(numFmt: string | null | undefined) {
-    this.write({
-      numberFormat: numFmt ?? this.sheet.defaultStyle.numberFormat,
-    });
+    this.put('numFmt', numFmt);
   }
 
-  get font(): CompatFont | null {
-    return fontOf(this.shown, this.sheet.defaultStyle);
+  get font(): CompatFont | undefined {
+    return this.live.part('font');
   }
 
   set font(font: CompatFont | null | undefined) {
-    this.write({ font: replacedFont(font, this.sheet.defaultStyle) });
+    this.put('font', font);
   }
 
-  get alignment(): CompatAlignment | null {
-    return alignmentOf(this.shown);
+  get alignment(): CompatAlignment | undefined {
+    return this.live.part('alignment');
   }
 
   set alignment(alignment: CompatAlignment | null | undefined) {
-    this.write({ alignment: replacedAlignment(alignment) });
+    this.put('alignment', alignment);
   }
 
-  get border(): CompatBorders | null {
-    return borderOf(this.shown, this.sheet.defaultStyle);
+  get border(): CompatBorders | undefined {
+    return this.live.part('border');
   }
 
   set border(border: CompatBorders | null | undefined) {
-    this.write({ border: replacedBorder(border) });
+    this.put('border', border);
   }
 
-  get fill(): CompatFillLike | null {
-    return fillOf(this.shown, this.sheet.defaultStyle);
+  get fill(): CompatFillLike | undefined {
+    return this.live.part('fill');
   }
 
   set fill(fill: CompatFillLike | null | undefined) {
-    this.write({
-      fill:
-        fill === null || fill === undefined
-          ? this.sheet.defaultStyle.fill
-          : toCoreFill(fill),
-    });
+    this.put('fill', fill);
   }
 
-  get protection(): Protection | null {
-    return protectionOf(this.shown);
+  get protection(): CompatProtection | undefined {
+    return this.live.part('protection');
   }
 
-  set protection(protection: Protection | null | undefined) {
-    this.write({ protection: replacedProtection(protection) });
+  set protection(protection: CompatProtection | null | undefined) {
+    this.put('protection', protection);
   }
 
   /**
@@ -654,14 +669,24 @@ export class Cell {
    * ExcelJS puts a rule on the cell it is given, merge or no merge: a
    * covered cell keeps its own (4.4.0 measured, 2026-11-26).
    */
-  get dataValidation(): CompatDataValidation | undefined {
+  get dataValidation(): Writable<CompatDataValidation> | undefined {
     const rule = this.core.dataValidation;
-    return rule === undefined
-      ? undefined
-      : fromCoreValidation(rule, this.sheet.dateSystem);
+    if (rule === undefined) return undefined;
+    return (this.rule ??= new Place<Writable<CompatDataValidation>>({
+      mark: () => this.marked(this.core.dataValidation),
+      write: (changed) => this.putValidation(changed),
+      name: () => `the data validation of ${this.address}`,
+    })).give(() => fromCoreValidation(rule, this.sheet.dateSystem));
   }
 
+  private rule: Place<Writable<CompatDataValidation>> | undefined;
+
   set dataValidation(rule: CompatDataValidation | null | undefined) {
+    this.putValidation(rule);
+    this.rule?.assigned(rule);
+  }
+
+  private putValidation(rule: CompatDataValidation | null | undefined): void {
     this.sheet.stillHere(this.core.row);
     const core = this.sheet.core;
     if (rule === null || rule === undefined) {
@@ -669,7 +694,8 @@ export class Cell {
       return;
     }
     const converted = toCoreValidation(rule);
-    const already = this.dataValidation;
+    const held = this.core.dataValidation;
+    const already = held && fromCoreValidation(held, this.sheet.dateSystem);
     // A rule read from the sheet and put straight back changes nothing,
     // and must change nothing in the file either: a rule laid over a
     // range counts its relative references from the range's top-left
@@ -689,11 +715,23 @@ export class Cell {
    * empty box behind (apps/docs/migration.md).
    */
   get note(): CompatNoteRead | undefined {
-    const note = this.core.note;
-    return note && fromCoreNote(note);
+    const note = this.core.note && fromCoreNote(this.core.note);
+    if (typeof note !== 'object') return note;
+    return (this.box ??= new Place<Writable<CompatNoteObject>>({
+      mark: () => this.marked(this.core.note),
+      write: (changed) => this.putNote(changed),
+      name: () => `the note of ${this.address}`,
+    })).give(() => note);
   }
 
+  private box: Place<Writable<CompatNoteObject>> | undefined;
+
   set note(note: CompatNote | undefined) {
+    this.putNote(note);
+    this.box?.assigned(note);
+  }
+
+  private putNote(note: CompatNote | undefined): void {
     this.sheet.stillHere(this.core.row);
     this.core.note = note === undefined ? undefined : toCoreNote(note);
   }
@@ -819,4 +857,8 @@ function isoOf(date: ExcelDate): string {
     `T${pad(date.hour)}:${pad(date.minute)}:${pad(date.second)}` +
     `.${pad(date.millisecond, 3)}Z`
   );
+}
+
+function isRichText(value: CompatCellValue): value is CompatRichTextValue {
+  return typeof value === 'object' && value !== null && 'richText' in value;
 }

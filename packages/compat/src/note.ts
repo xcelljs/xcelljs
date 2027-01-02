@@ -1,12 +1,11 @@
 import type { Note, NoteBox, NoteBoxInput } from '@xcelljs/core';
 import type { NoteInput } from '@xcelljs/core';
 
-import type { DeepReadonly } from './frozen';
+import type { Writable } from './live';
 
 import { XcellError } from '@xcelljs/core';
 
 import { fromCoreFont, toCoreFont } from './font';
-import { deepFreeze } from './frozen';
 import { type CompatRichText } from './value';
 
 /**
@@ -49,11 +48,10 @@ export interface CompatNoteObject {
 export type CompatNote = string | CompatNoteObject;
 
 /**
- * A note as compat reads one: a copy of what the sheet holds, frozen all
- * the way down, so that changing it says so rather than looking as
- * though the cell had changed.
+ * A note as a cell gives it. Changing it, or a part of it, changes the
+ * note on the cell.
  */
-export type CompatNoteRead = string | DeepReadonly<CompatNoteObject>;
+export type CompatNoteRead = string | Writable<CompatNoteObject>;
 
 /**
  * What ExcelJS reads for a note nobody shaped. ExcelJS code that carries
@@ -153,7 +151,9 @@ function toCoreBox(note: CompatNoteObject): { box?: NoteBoxInput } {
         .join(',');
     }
   }
-  if (protection != null && !same(protection, PLAIN_BOX.protection)) {
+  // Written where it is asked for, the default said outright too: it is
+  // read back from the file, as ExcelJS reads it.
+  if (protection != null) {
     for (const name of ['locked', 'lockText'] as const) {
       const said = protection[name];
       if (said == null) continue;
@@ -195,31 +195,31 @@ export function fromCoreNote(note: Note): CompatNoteRead {
   if (note.runs === undefined) return note.text;
   if (note.runs.length === 1 && note.runs[0]!.font === undefined)
     return note.runs[0]!.text;
-  // Frozen all the way down: what compat reads is a copy, and ExcelJS's
-  // `note.margins = {…}` does reach the file there (measured 4.4.0,
-  // 2026-11-27), so changing any of it here must say so rather than do
-  // nothing.
-  return deepFreeze({
+  return {
     texts: note.runs.map((run) => ({
       text: run.text,
       ...(run.font === undefined ? {} : { font: fromCoreFont(run.font) }),
     })),
     ...(note.box === undefined ? {} : fromCoreBox(note.box)),
-  });
+  };
 }
 
 /** The box as ExcelJS reads one out of the VML drawing. */
-function fromCoreBox(box: NoteBox): CompatNoteObject {
+function fromCoreBox(box: NoteBox): Omit<Writable<CompatNoteObject>, 'texts'> {
   // Each name is given whatever the drawing says, `undefined` and all:
   // that is what ExcelJS reads for a box that says nothing.
   return {
     margins: {
       insetmode: box.insetMode as 'auto' | 'custom' | undefined,
       // A box whose `<v:textbox>` says nothing about its insets is the
-      // `[NaN]` ExcelJS reads (measured 4.4.0, 2026-11-27).
+      // `[NaN]` ExcelJS reads (measured 4.4.0, 2026-11-27) — unless Excel
+      // spaces it itself, which is what ExcelJS's own default stands for
+      // and {@link toCoreBox} reads it as.
       inset:
         box.inset === undefined
-          ? [NaN]
+          ? box.insetMode === 'auto'
+            ? [...PLAIN_BOX.margins.inset]
+            : [NaN]
           : box.inset
               .split(',')
               .map((margin) => Number((parseFloat(margin) * 0.1).toFixed(2))),

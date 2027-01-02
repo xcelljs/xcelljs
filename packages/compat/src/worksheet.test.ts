@@ -13,7 +13,12 @@ describe('Worksheet', () => {
   it('fills a range with one formula the cells share', () => {
     const ws = new Workbook().addWorksheet('S');
     ws.fillFormula('B2:C3', 'A1', [1, 2, 3, 4]);
-    expect(ws.getCell('B2').value).toEqual({ formula: 'A1', result: 1 });
+    expect(ws.getCell('B2').value).toEqual({
+      formula: 'A1',
+      result: 1,
+      shareType: 'shared',
+      ref: 'B2:C3',
+    });
     expect(ws.getCell('C3').value).toEqual({
       sharedFormula: 'B2',
       result: 4,
@@ -35,7 +40,10 @@ describe('Worksheet', () => {
     // value, and a longer one has its tail ignored, as ExcelJS does.
     const short = new Workbook().addWorksheet('S');
     short.fillFormula('A1:A3', 'B1+1', [7]);
-    expect(short.getCell('A1').value).toEqual({ formula: 'B1+1', result: 7 });
+    expect(short.getCell('A1').value).toMatchObject({
+      formula: 'B1+1',
+      result: 7,
+    });
     expect(short.getCell('A3').value).toEqual({ sharedFormula: 'A1' });
     const long = new Workbook().addWorksheet('S');
     long.fillFormula('A1:A2', 'B1+1', [1, 2, 3, 4]);
@@ -46,13 +54,19 @@ describe('Worksheet', () => {
     // With no results at all, Excel works them out when it opens the file.
     const bare = new Workbook().addWorksheet('S');
     bare.fillFormula('A1:A2', 'B1+1');
-    expect(bare.getCell('A1').value).toEqual({ formula: 'B1+1' });
+    expect(bare.getCell('A1').formula).toBe('B1+1');
+    expect(bare.getCell('A1').result).toBeUndefined();
     expect(bare.getCell('A2').value).toEqual({ sharedFormula: 'A1' });
     // One cell is a group of one: the cell holds the text and no other
     // reads it.
     const one = new Workbook().addWorksheet('S');
     one.fillFormula('A1', 'B1+1', [3]);
-    expect(one.getCell('A1').value).toEqual({ formula: 'B1+1', result: 3 });
+    expect(one.getCell('A1').value).toEqual({
+      formula: 'B1+1',
+      result: 3,
+      shareType: 'shared',
+      ref: 'A1',
+    });
   });
 
   it('writes nothing where a cell of the fill is refused', async () => {
@@ -68,17 +82,14 @@ describe('Worksheet', () => {
     const back = new Workbook();
     await back.xlsx.load(await wb.xlsx.writeBuffer());
     expect(back.getWorksheet('S')!.getCell('B1').value).toEqual(link);
-    // The same for the value that writes a group of its own.
-    ws.getCell('D1').value = 'kept';
+    // The same for a cell asking to read one.
+    ws.getCell('D1').value = { formula: 'XFD1' };
+    ws.getCell('E1').value = 'kept';
     expect(() => {
-      ws.getCell('D1').value = {
-        formula: 'XFD1',
-        shareType: 'shared',
-        ref: 'D1:E1',
-      };
+      ws.getCell('E1').value = { sharedFormula: 'D1' };
     }).toThrow(/would point off the sheet/);
-    expect(ws.getCell('D1').value).toBe('kept');
-    expect(ws.getCell('E1').value).toBeNull();
+    expect(ws.getCell('D1').value).toEqual({ formula: 'XFD1' });
+    expect(ws.getCell('E1').value).toBe('kept');
   });
 
   it('empties the cells an array formula fills that have no result', () => {
@@ -234,23 +245,42 @@ describe('Worksheet', () => {
     ]).toEqual([4, 2, 'D']);
   });
 
-  it('counts the whole of a merge, empty corner and all', () => {
+  it('leaves the empty corner of a merge out, as ExcelJS does', () => {
     // ExcelJS 4.4.0 for `A1:C1` with nothing in A1 (2026-12-06): the
-    // corner is a `Null` cell to it and only the rest read as the merge,
-    // so it gave dimensions `{min: 2, max: 3}`, actualCellCount 2 and
-    // actualColumnCount 2. compat holds every cell a merge covers, which
-    // is what `actualCellCount` and `eachCell` have said all along, so
-    // the new answers follow them: a sheet that split its own count in
-    // two would be worse than one that differs from ExcelJS.
+    // corner is a `Null` cell to it and only the rest read as the merge.
     const ws = sheet();
     ws.mergeCells('A1:C1');
-    expect(ws.getRow(1).dimensions).toEqual({ min: 1, max: 3 });
+    ws.mergeCells('E1:E3');
+    const seen = () => {
+      const cells: string[] = [];
+      ws.eachRow((row) => row.eachCell((cell) => cells.push(cell.address)));
+      return cells;
+    };
+    expect(ws.getRow(1).dimensions).toEqual({ min: 2, max: 3 });
     expect([
       ws.getRow(1).actualCellCount,
       ws.actualColumnCount,
       ws.columnCount,
       ws.lastColumn?.letter,
-    ]).toEqual([3, 3, 3, 'C']);
+    ]).toEqual([2, 3, 5, 'E']);
+    expect(seen()).toEqual(['B1', 'C1', 'E2', 'E3']);
+    ws.getCell('A1').value = 'v';
+    expect(seen()).toEqual(['A1', 'B1', 'C1', 'E2', 'E3']);
+    ws.getCell('A1').value = null;
+    expect(seen()).toEqual(['B1', 'C1', 'E2', 'E3']);
+    // The corner is covered once the block grows past it.
+    ws.getCell('D3').merge(ws.getCell('E1'));
+    expect(seen()).toEqual(['B1', 'C1', 'E1', 'D2', 'E2', 'D3', 'E3']);
+  });
+
+  it('says how far the values reach, formats aside', () => {
+    // ExcelJS 4.4.0 gives `B2:C3` (2027-01-02).
+    const ws = sheet();
+    expect(ws.dimensions.range).toBe('A1:A1');
+    ws.getCell('C2').value = 1;
+    ws.getCell('B3').value = 1;
+    ws.getCell('F9').font = { bold: true };
+    expect(ws.dimensions.range).toBe('B2:C3');
   });
 
   it('counts a formatted cell at the end of a row that holds a value', () => {
@@ -274,12 +304,10 @@ describe('Worksheet', () => {
       ws.getRow(3).cellCount,
       ws.getRow(3).hasValues,
     ]).toEqual([8, 13, false]);
-    // Taking the format off again leaves the cell where it was: ExcelJS
-    // gave columnCount 8 and cellCount 8 either way (4.4.0, 2026-12-06),
-    // since the cell is still one of the row's. Writing over the row is
-    // what takes it away.
+    // Without the format the cell says nothing, and a file that is read
+    // leaves it out in ExcelJS too. Until it is read, ExcelJS gives 8.
     ws.getCell('H1').font = null;
-    expect([ws.columnCount, ws.getRow(1).cellCount]).toEqual([8, 8]);
+    expect([ws.columnCount, ws.getRow(1).cellCount]).toEqual([1, 1]);
     ws.getRow(1).splice(8, 1);
     expect([ws.columnCount, ws.getRow(1).cellCount]).toEqual([1, 1]);
     // A format in a row the sheet knew nothing of until now.
@@ -309,6 +337,24 @@ describe('Worksheet', () => {
   it('tells its name, id and visibility', () => {
     const ws = sheet();
     expect([ws.name, ws.id, ws.state]).toEqual(['S', 1, 'visible']);
+  });
+
+  it('is hidden and shown, from addWorksheet too', async () => {
+    const wb = new Workbook();
+    wb.addWorksheet('Lists', { state: 'hidden' });
+    const data = wb.addWorksheet('Data');
+    const late = wb.addWorksheet('Late', { state: 'visible' });
+    late.state = 'veryHidden';
+    const back = new Workbook();
+    await back.xlsx.load(await wb.xlsx.writeBuffer());
+    expect(back.worksheets.map((ws) => ws.state)).toEqual([
+      'hidden',
+      'visible',
+      'veryHidden',
+    ]);
+    // Excel shows one again by itself; ExcelJS writes the file all the same.
+    data.state = 'hidden';
+    await expect(wb.xlsx.writeBuffer()).rejects.toThrow(/not hidden/);
   });
 
   it('is renamed, with everything that named it following', async () => {

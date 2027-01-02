@@ -109,7 +109,7 @@ export class SheetProperties {
         configurable: true,
         get: () =>
           name === 'tabColor'
-            ? core.tabColor && tab
+            ? core.tabColor && shownAsHeld(tab, COLOUR_NAMES)
             : name === 'outlineProperties'
               ? outline
               : read(core, name),
@@ -127,6 +127,19 @@ export type SheetPropertyName = (typeof NAMES)[number];
 /** The names ExcelJS gives a colour; `auto` is the core's alone. */
 const COLOUR_NAMES = ['argb', 'theme', 'indexed', 'tint'] as const;
 const OUTLINE_NAMES = ['summaryBelow', 'summaryRight'] as const;
+
+/**
+ * Lists only the names that hold something, as ExcelJS's plain object
+ * does: a colour of `{ argb }` has one key, and not three empty ones.
+ */
+function shownAsHeld<T extends object>(
+  held: T,
+  names: readonly (keyof T & string)[],
+): T {
+  for (const name of names)
+    Object.defineProperty(held, name, { enumerable: held[name] !== undefined });
+  return held;
+}
 
 /** An object of own, enumerable accessors over something else. */
 function view<T>(

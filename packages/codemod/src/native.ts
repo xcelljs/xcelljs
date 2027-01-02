@@ -236,7 +236,8 @@ function rewriteNativeOnly(code: string, fileName: string): NativeRewrite {
     if (!ts.isPropertyAccessExpression(node.expression)) return undefined;
     // `wb.xlsx.writeBuffer()` is the one call that goes through a part
     // of its own. The core keeps no such part — a workbook writes
-    // itself — so the whole path becomes one name.
+    // itself — so the whole path becomes one name. What it gives is a
+    // `Uint8Array` in Node.js too, which the migration page says.
     const on = node.expression.expression;
     if (
       ts.isPropertyAccessExpression(on) &&

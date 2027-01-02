@@ -52,6 +52,8 @@ a safe line for a server. In the example `upload` is the file as it arrived.
 | Limit                 | Default    | What it bounds                                  |
 | --------------------- | ---------- | ----------------------------------------------- |
 | `maxCells`            | 16,777,216 | cells `Workbook.read` holds, all sheets counted |
+| `maxRows`             | 1,048,576  | rows `Workbook.read` holds of one sheet         |
+| `maxRowCells`         | 16,384     | cells it holds of one row                       |
 | `maxTotalSize`        | 8 GiB      | all parts together, uncompressed                |
 | `maxEntrySize`        | 2 GiB      | one part, uncompressed                          |
 | `maxStreamSize`       | 1 GiB      | a `ReadableStream` given as input               |
@@ -69,9 +71,11 @@ const wb = await Workbook.read(upload, {
 ```
 
 `maxCells` does not count merged ranges or shared strings; `maxEntrySize` is what
-bounds those. `WorkbookReader` takes the same option but does not count cells, as
-it holds one row at a time. `validate`, `inspect`, the `xcell` command and
-`@xcelljs/compat` have no option for limits and always use the defaults.
+bounds those. `WorkbookReader` takes the same option but does not count cells or
+rows, as it holds one row at a time. `@xcelljs/compat` takes it in the options of
+`xlsx.load`, `read` and `readFile`, beside ExcelJS's `maxRows` and `maxCols`; its
+streaming reader, `validate`, `inspect` and the `xcell` command have no option for
+limits and always use the defaults.
 
 ### A server that converts uploads
 

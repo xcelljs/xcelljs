@@ -80,13 +80,10 @@ describe('apps/docs/migration.md', () => {
     ['workbook.model', () => (sheet().wb.model = {} as never)],
     ['workbook.media', () => (sheet().wb.media = [] as never)],
     ['worksheet.model', () => (sheet().ws.model = {} as never)],
-    ['worksheet.state', () => (sheet().ws.state = 'hidden')],
     [
-      'the state option',
-      () => sheet().wb.addWorksheet('T', { state: 'hidden' } as never),
+      'another option of addWorksheet',
+      () => sheet().wb.addWorksheet('T', { orientation: 'x' } as never),
     ],
-    ["the row style 'i'", () => sheet().ws.insertRow(2, [], 'i' as never)],
-    ['a table with no rows', () => sheet().ws.addTable(table([]))],
     [
       'a row too long for its table',
       () => sheet().ws.addTable(table([[1, 2]])),
@@ -122,14 +119,15 @@ describe('apps/docs/migration.md', () => {
     expect(run).toThrow();
   });
 
-  it('is right about handles and frozen styles', () => {
+  it('is right about handles and styles changed in place', () => {
     const { ws } = sheet();
     const cell = ws.getCell('A1');
     expect(ws.getCell('A1')).not.toBe(cell);
     cell.font = { size: 9 };
-    expect(() => (cell.font!.bold = true)).toThrow(TypeError);
-    cell.font = { ...cell.font, bold: true };
+    cell.font.bold = true;
     expect(ws.getCell('A1').font).toEqual({ size: 9, bold: true });
+    expect(() => structuredClone(cell.font)).toThrow();
+    expect(JSON.parse(JSON.stringify(cell.font))).toEqual(cell.font);
   });
 
   it('is right about which cells share a style', async () => {
@@ -179,9 +177,9 @@ describe('apps/docs/migration.md', () => {
   it('is right about reading and writing', async () => {
     const { wb } = sheet();
     const bytes = await wb.xlsx.writeBuffer();
-    expect(Buffer.isBuffer(bytes)).toBe(false);
+    expect(Buffer.isBuffer(bytes)).toBe(true);
     const back = new ExcelJS.Workbook();
-    await back.xlsx.read(Readable.from([Buffer.from(bytes)]));
+    await back.xlsx.read(Readable.from([bytes]));
     expect(back.worksheets[0]!.getCell('B2').value).toBe(2);
   });
 
@@ -221,11 +219,6 @@ describe('apps/docs/migration.md', () => {
     await wb.commit();
 
     const grouped = new ExcelJS.stream.xlsx.WorkbookWriter();
-    const row = grouped.addWorksheet('S').addRow([1]);
-    row.outlineLevel = 1;
-    await expect(async () => {
-      await row.commit();
-      await grouped.commit();
-    }).rejects.toThrow(/grouping the rows/);
+    expect(() => grouped.addWorksheet('S').addRow([1], 'i')).toThrow();
   });
 });

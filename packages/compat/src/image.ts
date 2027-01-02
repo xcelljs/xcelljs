@@ -31,6 +31,9 @@ export interface AnchorLike {
   nativeColOff?: number;
   nativeRow?: number;
   nativeRowOff?: number;
+  /** How large the cell is, in EMUs; only read, as ExcelJS's getters are. */
+  readonly colWidth?: number;
+  readonly rowHeight?: number;
 }
 
 /** Where a picture goes (ExcelJS 4.4.0 `ImageRange` / `ImagePosition`). */
@@ -412,6 +415,11 @@ export function fromCoreImage(
       : {
           tl: corner(top.from, sheet),
           ext: { width: top.width, height: top.height },
+          // A picture at one cell moves with it and keeps its size,
+          // whatever it was asked to do: the file has no word for the
+          // others there. ExcelJS writes the word all the same, where no
+          // reader looks for it.
+          editAs: 'oneCell',
           hyperlinks,
         };
   return deepFreeze(model) as DeepReadonly<ImageModel>;
@@ -429,7 +437,7 @@ function corner(
   const nativeRowOff = Math.round(at.y * EMU_PER_PIXEL);
   const colWidth = columnUnits(sheet.columnWidth(cell.col));
   const rowHeight = rowUnits(sheet.rowHeight(cell.row));
-  return {
+  const anchor = {
     nativeCol,
     nativeColOff,
     nativeRow,
@@ -440,6 +448,12 @@ function corner(
     col: nativeCol + part(nativeColOff, colWidth),
     row: nativeRow + part(nativeRowOff, rowHeight),
   };
+  // How large the cell is, in the same units as the offsets. ExcelJS has
+  // these as getters, so they are read by name and not listed.
+  return Object.defineProperties(anchor, {
+    colWidth: { value: colWidth },
+    rowHeight: { value: rowHeight },
+  });
 }
 
 /** How far into a cell an offset reaches, never past its end. */

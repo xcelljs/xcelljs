@@ -21,14 +21,14 @@ import type {
 import type { CompatColor } from './font';
 import type { DeepReadonly } from './frozen';
 import type { ImageModel, ImageRangeLike, SheetMetrics } from './image';
-import type { AutoFilter, FilterCorner, RangeArgs } from './merge';
+import type { AutoFilter, RangeArgs } from './merge';
 import type {
   HeaderFooterLike,
   PageSetupHandle,
   PageSetupLike,
 } from './page-setup';
 import type { CompatProtectOptions } from './protection';
-import type { EachCellOptions, RowValues } from './row';
+import type { EachCellOptions, RowInput, RowValues } from './row';
 import type { SheetPropertiesLike } from './sheet-properties';
 import type { CompatSheetProtection } from './sheet-protection';
 import type { StylePart } from './style';
@@ -38,6 +38,7 @@ import type {
   TableColumnMove,
   TableColumnRename,
   TableModel,
+  TableResultEdit,
   TableRowEdit,
   TableStyleEdit,
   TableTotalEdit,
@@ -72,25 +73,30 @@ import {
 } from './conditional-format';
 import { DataValidations } from './data-validations';
 import { DefinedNames } from './defined-names';
-import { deepFreeze } from './frozen';
 import { fromCoreImage, listedImage, planPlacement } from './image';
+import { Place, type Writable, plainCopy } from './live';
 import { isSingle, toFilterRange, toRange } from './merge';
 import { CompatHeaderFooter, CompatPageSetup } from './page-setup';
 import { definePending } from './pending';
 import { Range } from './range';
-import { Row } from './row';
+import { Row, leaves } from './row';
+import {
+  type CompatWorksheetModelInput,
+  writeSheetModel,
+} from './sheet-model-write';
 import { SheetProperties } from './sheet-properties';
 import { handleFor, writeProtection } from './sheet-protection';
 import { fullPatch, mergedStyle, toCoreStyle } from './style';
 import {
   Table,
+  type TablePlan,
   findTable,
   fromCoreTable,
   planTable,
   tableName,
   toCoreStyleEdit,
 } from './table';
-import { isSharedFormulaValue, toCoreValue } from './value';
+import { fromCoreValue, isSharedFormulaValue, partOf } from './value';
 import { fromCoreView, toCoreView } from './view';
 import { modelOfSheet } from './worksheet-model';
 
@@ -150,10 +156,6 @@ function linkOf(value: CompatCellValue): boolean {
 /** A cell's place, as the share groups key it. */
 function at(row: number, col: number): string {
   return `${row}:${col}`;
-}
-
-function freezeCorner(corner: FilterCorner): FilterCorner {
-  return typeof corner === 'string' ? corner : Object.freeze({ ...corner });
 }
 
 /**
@@ -317,11 +319,34 @@ export function checkWhole(what: string, value: number, least: number): void {
     );
 }
 
-function checkRowStyle(style: string | undefined): void {
-  if (style !== undefined && style !== 'n')
-    throw new XcellError(
-      `@xcelljs/compat does not support the row style ${JSON.stringify(style)} yet; see https://xcelljs.github.io/xcelljs/migration`,
-    );
+/** Where a new row takes its format from, and whether from empty cells too. */
+interface RowStyleSource {
+  readonly from: 'above' | 'below';
+  readonly empty: boolean;
+}
+
+/**
+ * ExcelJS's word for the format of a new row: `'i'` takes it from the row
+ * above and `'o'` from the one below, with a `+` from their empty cells
+ * too; `'n'`, and saying nothing, takes none. ExcelJS reads the first
+ * letter and lets any other word pass for `'n'`, which is refused here.
+ */
+function rowStyleSource(style: string | undefined): RowStyleSource | undefined {
+  switch (style) {
+    case undefined:
+    case 'n':
+      return undefined;
+    case 'i':
+    case 'i+':
+      return { from: 'above', empty: style === 'i+' };
+    case 'o':
+    case 'o+':
+      return { from: 'below', empty: style === 'o+' };
+    default:
+      throw new XcellError(
+        `a row style is 'i', 'i+', 'o', 'o+' or 'n', not ${JSON.stringify(style)}`,
+      );
+  }
 }
 
 export interface Definition {
@@ -612,10 +637,25 @@ export class Worksheet {
   /**
    * The block of cells the sheet holds something in (`B2:D5`), as
    * ExcelJS's `Range`. A sheet with nothing in it gives the empty
-   * range, which reads as `A1:A1`.
+   * range, which reads as `A1:A1`. A cell with only a format is left out,
+   * as it is there.
    */
   get dimensions(): Range {
-    return Range.of(parseRange(this.core.dimension ?? ''));
+    return Range.of(this.valueBlock());
+  }
+
+  /** The block the cells holding a value span; none on an empty sheet. */
+  private valueBlock(): CellRange | undefined {
+    const rows = this.filled;
+    if (rows.length === 0) return undefined;
+    let left = Infinity;
+    let right = 0;
+    for (const [, columns] of rows)
+      for (const column of columns) {
+        left = Math.min(left, column);
+        right = Math.max(right, column);
+      }
+    return { top: rows[0]![0], left, bottom: rows.at(-1)![0], right };
   }
 
   /** The sheet's own id, which is not its position (see the core's `id`). */
@@ -623,15 +663,31 @@ export class Worksheet {
     return this.told ?? this.core.id;
   }
 
+  /**
+   * What the sheets of a workbook are ordered by: `wb.worksheets` and the
+   * tabs in the file go from the lowest to the highest, and two that say
+   * the same stand as they were added. As in ExcelJS, a file's sheets
+   * count from 0 and one added is one past the highest.
+   */
+  get orderNo(): number {
+    return this.owner.orderNo(this.core);
+  }
+
+  set orderNo(to: number) {
+    this.owner.setOrderNo(this.core, to);
+  }
+
   get state(): 'visible' | 'hidden' | 'veryHidden' {
     return this.core.state;
   }
 
-  /** Hiding a sheet is not here yet (apps/docs/migration.md). */
-  set state(_state: 'visible' | 'hidden' | 'veryHidden') {
-    throw new XcellError(
-      '@xcelljs/compat cannot change a sheet’s visibility yet; see https://xcelljs.github.io/xcelljs/migration',
-    );
+  /**
+   * Shows the sheet or hides it. ExcelJS writes a workbook whose every
+   * sheet is hidden and leaves a hidden sheet's tab picked; the core
+   * refuses the one and sees to the other as the workbook is written.
+   */
+  set state(state: 'visible' | 'hidden' | 'veryHidden') {
+    this.core.state = state;
   }
 
   // ===== cells =============================================================
@@ -726,6 +782,10 @@ export class Worksheet {
    * given a value is added to it, and only clearing one throws it away.
    * The walks go over what is in here, so a sheet holding one cell costs
    * one step however far down the sheet that cell sits.
+   *
+   * A cell with neither a value nor a format of its own is not counted:
+   * LibreOffice fills a row with them out to column 1024, and ExcelJS
+   * leaves them out as it reads (4.4.0 measured, 2027-01-02).
    */
   private get cellIndex(): CellIndex {
     this.fresh();
@@ -733,8 +793,10 @@ export class Worksheet {
       const rows = new Map<number, Set<number>>();
       const reach = new Map<number, number>();
       for (const cell of this.core.cells()) {
+        const empty = cell.value.kind === 'empty';
+        if (empty && !cell.formatted) continue;
         reach.set(cell.row, Math.max(reach.get(cell.row) ?? 0, cell.col));
-        if (cell.value.kind === 'empty') continue;
+        if (empty) continue;
         let row = rows.get(cell.row);
         if (!row) {
           row = new Set();
@@ -750,12 +812,13 @@ export class Worksheet {
       for (const ref of this.core.merges) {
         const merged = readRange(ref);
         for (let r = merged.top; r <= merged.bottom; r++) {
-          let row = rows.get(r);
-          if (!row) {
-            row = new Set();
-            rows.set(r, row);
-          }
-          for (let c = merged.left; c <= merged.right; c++) row.add(c);
+          const row = rows.get(r) ?? new Set();
+          for (let c = merged.left; c <= merged.right; c++)
+            // The top-left cell is no covered one: where it holds nothing
+            // ExcelJS calls it empty, and its walks pass it by (4.4.0
+            // measured, 2027-01-02).
+            if (r !== merged.top || c !== merged.left) row.add(c);
+          if (row.size > 0) rows.set(r, row);
           reach.set(r, Math.max(reach.get(r) ?? 0, merged.right));
         }
       }
@@ -796,11 +859,19 @@ export class Worksheet {
    */
   private measure(index: CellIndex, row: number): void {
     let far = 0;
-    for (const col of this.core.rowCells(row)) far = Math.max(far, col);
+    for (const col of this.core.rowCells(row))
+      if (col > far && this.holds(row, col)) far = col;
     for (const col of index.rows.get(row) ?? []) far = Math.max(far, col);
+    for (const col of this.coveredColumns(row)) far = Math.max(far, col);
     if (far === 0) index.reach.delete(row);
     else index.reach.set(row, far);
     index.shrunk.delete(row);
+  }
+
+  /** Whether the sheet stores a cell there that says something. */
+  private holds(row: number, column: number): boolean {
+    const cell = this.core.cell(row, column);
+    return cell.formatted || cell.value.kind !== 'empty';
   }
 
   /** Says that the cells of a row now reach this column, or further. */
@@ -841,7 +912,7 @@ export class Worksheet {
     this.core.shareFormula(
       anchor,
       `${columnName(column)}${row}`,
-      result === undefined ? undefined : [toCoreValue(result)],
+      result === undefined ? undefined : [partOf(result)],
     );
   }
 
@@ -916,9 +987,7 @@ export class Worksheet {
       this.core.shareFormula(
         head.address,
         formatRange(box),
-        given.map((value) =>
-          value === undefined ? undefined : toCoreValue(value),
-        ),
+        given.map((value) => (value === undefined ? undefined : partOf(value))),
       );
       for (const [row, col] of reach) this.cellWritten(row, col, false);
     } catch (error) {
@@ -976,16 +1045,20 @@ export class Worksheet {
       this.layout = undefined;
     const index = this.cells;
     if (index === undefined) return;
-    // A cell of a merge counts for as long as the merge is there.
-    if (this.core.cell(row, column).merge !== undefined) return;
+    // A cell a merge covers counts for as long as the merge is there.
+    const merge = this.core.cell(row, column).merge;
+    if (merge !== undefined) {
+      const { top, left } = readRange(merge);
+      if (top !== row || left !== column) return;
+    }
     const columns = index.rows.get(row);
     if (columns?.delete(column) && columns.size === 0) {
       index.rows.delete(row);
       index.order = undefined;
       index.extent = undefined;
     }
-    if (this.core.hasCell(row, column)) {
-      // Empty, and still stored for the format it has.
+    if (this.holds(row, column) || merge !== undefined) {
+      // Empty, and still there for its format, or as the corner of a merge.
       this.reached(index, row, column);
       return;
     }
@@ -1021,10 +1094,12 @@ export class Worksheet {
       this.layout = { rows: row, columns: this.layout.columns };
     const index = this.cells;
     if (index === undefined) return;
-    // Only ever further out: the sheet goes on storing a cell whose
-    // format is taken off again, as ExcelJS goes on holding one whose
-    // `font` is set to `null` (4.4.0 measured, 2026-12-06). Taking a
-    // cell away is a write of the row, which says so as a cleared one.
+    // A cell whose format was taken off is stored still, and says nothing.
+    if (!this.holds(row, column)) {
+      index.shrunk.add(row);
+      index.extent = undefined;
+      return;
+    }
     this.reached(index, row, column);
   }
 
@@ -1092,6 +1167,15 @@ export class Worksheet {
     for (const [row, columns] of this.filled)
       if (columns.has(column))
         yield [row, new Cell(this.core.cell(row, column), this)];
+  }
+
+  /**
+   * @internal The cells of one column on every row that holds a value, be
+   * it in this column or another: the rows ExcelJS's `column.eachCell`
+   * goes down.
+   */
+  *columnDown(column: number): Generator<[number, Cell]> {
+    for (const [row] of this.filled) yield [row, this.cellAt(row, column)];
   }
 
   // ===== printing ==========================================================
@@ -1250,29 +1334,36 @@ export class Worksheet {
   get autoFilter(): AutoFilter | undefined {
     const ref = this.core.autoFilter;
     if (ref === undefined) return undefined;
-    return this.filter !== undefined &&
-      formatRange(toFilterRange(this.filter)) === ref
-      ? this.filter
-      : ref;
+    const { filter } = this;
+    if (filter === undefined || formatRange(toFilterRange(filter)) !== ref)
+      return ref;
+    return typeof filter === 'string'
+      ? filter
+      : this.filters.give(() => filter);
   }
 
+  private readonly filters = new Place<Exclude<AutoFilter, string>>({
+    mark: () => `${this.core.moves} ${String(this.core.autoFilter)}`,
+    write: (changed) => this.putFilter(changed),
+    name: () => `the filter of "${this.name}"`,
+  });
+
   set autoFilter(filter: AutoFilter | null | undefined) {
+    this.putFilter(filter);
+    this.filters.assigned(filter);
+  }
+
+  private putFilter(filter: AutoFilter | null | undefined): void {
     if (filter === null || filter === undefined) {
       this.core.autoFilter = undefined;
       this.filter = undefined;
       return;
     }
     this.core.autoFilter = formatRange(toFilterRange(filter));
-    // A copy, frozen: ExcelJS reads its own model again when it saves, so
-    // `ws.autoFilter.to = 'E1'` reaches the file there; here it would
-    // reach a handle and be lost, so it throws (apps/docs/migration.md).
     this.filter =
       typeof filter === 'string'
         ? filter
-        : Object.freeze({
-            from: freezeCorner(filter.from),
-            to: freezeCorner(filter.to),
-          });
+        : (plainCopy({ from: filter.from, to: filter.to }) as AutoFilter);
   }
 
   // ===== merges ============================================================
@@ -1354,12 +1445,10 @@ export class Worksheet {
         // sheet holding only `A1:B5`, and `addRow` went to row 6.
         this.cellWritten(row, col, false);
       }
-      // The top-left cell is one of the merge's cells too: it holds the
-      // value the whole of it shows, and the index counts every cell a
-      // merge covers, so it has to be said as well. Without it the sheet
-      // answers for a merge over an empty corner one way while it is
-      // open and another once it is read back.
-      this.cellWritten(range.top, range.left, false);
+      // The top-left cell may have been given a format just now, so it is
+      // looked at again. It counts only where it holds a value, which is
+      // how a file that is read answers too.
+      this.cellSettled(range.top, range.left);
       // The covered cells took the master's own format object, so from
       // here one part written into any of them shows on all. Keeping each
       // cell's format leaves them apart, as it does in ExcelJS.
@@ -1467,7 +1556,10 @@ export class Worksheet {
         cell.style = fullPatch(own);
         this.cellWritten(row, col, false);
       }
+      // A block that grew up or to the left has another corner now, and
+      // covers the one it had, which then counts whatever it holds.
       this.cellWritten(anchor.row, anchor.col, false);
+      this.cellSettled(box.top, box.left);
     } catch (error) {
       if (held === undefined) this.core.unmerge(ref);
       else this.core.resizeMerge(ref, held);
@@ -1613,15 +1705,16 @@ export class Worksheet {
   }
 
   /**
-   * Writing a whole sheet at once is not here (apps/docs/migration.md):
-   * ExcelJS's setter is its reader's way in, and it throws the sheet's
-   * merges away — `ws.model = ws.model` alone writes a file with no
-   * `<mergeCells>` (4.4.0 measured, 2026-12-08).
+   * Fills a new sheet with what another reads as. ExcelJS loses the
+   * merges unless they come as `mergeCells` too, and the page breaks
+   * always; both are taken here. Like ExcelJS it leaves `state` alone
+   * (4.4.0 measured, 2027-01-02).
    */
-  set model(_model: CompatWorksheetModel) {
-    throw new XcellError(
-      '@xcelljs/compat cannot take a whole sheet’s model; see https://xcelljs.github.io/xcelljs/migration',
-    );
+  set model(model: CompatWorksheetModelInput) {
+    writeSheetModel(this, model, {
+      image: (id) => this.owner.imageBytes(id),
+      scratch: () => this.owner.scratch(),
+    });
   }
 
   // ===== rows ==============================================================
@@ -1673,7 +1766,11 @@ export class Worksheet {
    * ExcelJS does both: the row carries it for the cells typed into it
    * later, and the cells that are there take it now.
    */
-  styleRow(row: number, input: StyleInput): void {
+  styleRow(
+    row: number,
+    input: StyleInput,
+    only?: (style: CellStyle) => boolean,
+  ): void {
     this.stillHere(row);
     this.ownRowStyle(row, input);
     // Every cell the sheet stores for the row, not only the ones holding
@@ -1683,7 +1780,7 @@ export class Worksheet {
     for (const col of this.core.rowCells(row)) reached.add(at(row, col));
     for (const group of this.shareRows.get(row) ?? [])
       for (const key of group.cells) reached.add(key);
-    this.styleCells(reached, input);
+    this.styleCells(reached, input, only);
   }
 
   /**
@@ -1691,15 +1788,24 @@ export class Worksheet {
    * unsaid reads as one made past compat, and the next read walks the
    * whole sheet again.
    */
-  private styleCells(keys: ReadonlySet<string>, input: StyleInput): void {
+  private styleCells(
+    keys: ReadonlySet<string>,
+    input: StyleInput,
+    only?: (style: CellStyle) => boolean,
+  ): void {
     for (const cell of this.cellsAt(keys)) {
+      if (only?.(cell.style) === false) continue;
       cell.style = input;
       this.cellStyled(cell.row, cell.col);
     }
   }
 
   /** @internal The same for a column and the cells it already holds. */
-  styleColumn(column: number, input: StyleInput): void {
+  styleColumn(
+    column: number,
+    input: StyleInput,
+    only?: (style: CellStyle) => boolean,
+  ): void {
     this.changeColumn(column);
     this.ownColumnStyle(column, input);
     const reached = new Set<string>();
@@ -1707,7 +1813,7 @@ export class Worksheet {
       if (this.core.hasCell(row, column)) reached.add(at(row, column));
     for (const group of this.shareColumns.get(column) ?? [])
       for (const key of group.cells) reached.add(key);
-    this.styleCells(reached, input);
+    this.styleCells(reached, input, only);
   }
 
   /**
@@ -2026,28 +2132,56 @@ export class Worksheet {
   }
 
   /**
-   * Writes the values after the last row, and gives that row back.
-   * ExcelJS's `style` argument (`'i'`, to take the style of the row above)
-   * is not here yet, so it is refused rather than ignored.
+   * Writes the values after the last row, and gives that row back. With
+   * the style `'i'` it takes the format of the row above, as in {@link
+   * insertRow}; `'o'` finds no row below the last one and takes none.
    */
-  addRow(values: RowValues, style?: string): Row {
-    checkRowStyle(style);
+  addRow(values: RowInput, style?: string): Row {
+    const source = rowStyleSource(style);
     // Asking for the row counts it as handed out, which is where the next
     // `addRow` goes; a row the write turns down must not move that.
     const before = this.touched;
     const row = this.getRow(this.rowCount + 1);
     try {
-      row.values = values;
+      row.values = values as RowValues;
     } catch (error) {
       this.touched = before;
       throw error;
     }
+    if (source?.from === 'above')
+      this.copyRowFormat(row.number - 1, row.number, source.empty);
     return row;
   }
 
-  addRows(rows: readonly RowValues[], style?: string): Row[] {
-    checkRowStyle(style);
-    return rows.map((values) => this.addRow(values));
+  addRows(rows: readonly RowInput[], style?: string): Row[] {
+    rowStyleSource(style); // before the first of them is written
+    return rows.map((values) => this.addRow(values, style));
+  }
+
+  /**
+   * Gives row `to` the format of row `from`: the row's own, its height,
+   * and that of each cell it holds — one holding a value or under a merge,
+   * and with `empty` one holding only a format too. Where the sheet has no
+   * row `from` there is nothing to take, and the row stays as it is.
+   */
+  private copyRowFormat(from: number, to: number, empty: boolean): void {
+    if (!this.holdsRow(from)) return;
+    const source = this.core.row(from);
+    const taken = new Map<number, CellStyle>();
+    const take = (col: number): void => {
+      taken.set(col, this.effectiveStyle(this.core.cell(from, col)));
+    };
+    for (const [col] of this.rowCells(from)) take(col);
+    if (empty) for (const col of this.core.rowCells(from)) take(col);
+    if (source.hasOwnStyle) {
+      this.ownRowStyle(to, fullPatch(source.style));
+      this.nameRowParts(to, this.rowParts.get(from) ?? EMPTY_PARTS);
+    }
+    if (source.height !== undefined) this.getRow(to).height = source.height;
+    for (const [col, style] of taken) {
+      this.core.cell(to, col).style = fullPatch(style);
+      this.cellStyled(to, col);
+    }
   }
 
   /**
@@ -2056,8 +2190,8 @@ export class Worksheet {
    * except that everything reading the rows that move follows them
    * (apps/docs/migration.md).
    */
-  spliceRows(start: number, count: number, ...inserts: RowValues[]): void {
-    this.spliceRowsThen(start, count, inserts);
+  spliceRows(start: number, count: number, ...inserts: RowInput[]): void {
+    this.spliceRowsThen(start, count, inserts as RowValues[]);
   }
 
   /**
@@ -2394,22 +2528,32 @@ export class Worksheet {
   }
 
   /**
-   * Puts a row in at `pos`, moving the rest down, and gives it back.
-   * ExcelJS's `style` argument (`'i'`, `'o'`, `'i+'`, `'o+'`: take the
-   * formatting of the row above or below) is not here yet, so it is
-   * refused rather than ignored; `'n'`, the default, is what the core
-   * does — a new row takes no formatting.
+   * Puts a row in at `pos`, moving the rest down, and gives it back. It
+   * takes no format unless `style` says where from: `'i'` the row above,
+   * `'o'` the row below, their height with it, and `'i+'` or `'o+'` the
+   * format of their empty cells as well.
    */
-  insertRow(pos: number, value: RowValues, style?: string): Row {
-    checkRowStyle(style);
-    this.spliceRows(pos, 0, value);
+  insertRow(pos: number, value: RowInput, style?: string): Row {
+    this.insertRows(pos, [value], style);
     return this.getRow(pos);
   }
 
-  /** The same for several rows at once. */
-  insertRows(pos: number, values: readonly RowValues[], style?: string): Row[] {
-    checkRowStyle(style);
+  /**
+   * The same for several rows at once. With `'i'` each takes the format of
+   * the row above them all; with `'o'` the first takes that of the first
+   * row below them, the second that of the second, and so on, as in
+   * ExcelJS (4.4.0 measured, 2027-01-02).
+   */
+  insertRows(pos: number, values: readonly RowInput[], style?: string): Row[] {
+    const source = rowStyleSource(style);
     this.spliceRows(pos, 0, ...values);
+    if (source)
+      for (let i = 0; i < values.length; i++)
+        this.copyRowFormat(
+          source.from === 'above' ? pos - 1 : pos + values.length + i,
+          pos + i,
+          source.empty,
+        );
     return this.getRows(pos, values.length) ?? [];
   }
 
@@ -2424,8 +2568,9 @@ export class Worksheet {
   spliceColumns(
     start: number,
     count: number,
-    ...inserts: CompatCellValue[][]
+    ...given: readonly unknown[][]
   ): void {
+    const inserts = given as CompatCellValue[][];
     checkWhole('start', start, 1);
     checkWhole('count', count, 0);
     // The row splice's reason, in columns.
@@ -2527,8 +2672,9 @@ export class Worksheet {
           // The column was emptied first, so a value that is not there
           // leaves the cell empty rather than writing over it — which
           // is what ExcelJS's `insert[i] || null` comes to as well.
-          if (value === undefined) return;
-          this.getCell(index + 1, start + i).value = value;
+          // Nothing for a cell a merge covers leaves the block its value.
+          const cell = this.getCell(index + 1, start + i);
+          if (value !== undefined && !leaves(cell, value)) cell.value = value;
         });
       });
     } catch (error) {
@@ -3111,14 +3257,13 @@ export class Worksheet {
     return last === 0 ? undefined : new Column(this, last);
   }
 
-  /** @internal The outline level from which a row counts as collapsed. */
-  get rowOutline(): number {
-    return this.core.rowOutlineLevel;
-  }
-
-  /** @internal The outline level from which a column counts as collapsed. */
-  get columnOutline(): number {
-    return this.core.columnOutlineLevel;
+  /**
+   * @internal The outline level from which a row (column) counts as
+   * collapsed: what the sheet says, and 0 where it says none, which is
+   * where ExcelJS starts a sheet whatever its groups are.
+   */
+  saidOutline(axis: 'row' | 'column'): number {
+    return this.core.saidOutlineLevel(axis);
   }
 
   /** Every row's values as a sparse array, itself indexed by row number. */
@@ -3140,7 +3285,17 @@ export class Worksheet {
    * the rows. A refused table leaves the sheet exactly as it was.
    */
   addTable(model: TableLike): Table {
-    const { input, footprint, clear, data, styles, range } = planTable(model);
+    return this.placeTable(planTable(model));
+  }
+
+  /** @internal Makes a table of cells that are there, leaving its rows be. */
+  putTableOver(model: TableLike): Table {
+    return this.placeTable({ ...planTable(model), data: [] });
+  }
+
+  private placeTable(plan: TablePlan): Table {
+    const { input, footprint, clear, blank, data, styles, results, range } =
+      plan;
     // The core turns down a table that lands on another, but the cells go
     // in before it is asked, and clearing a cell in another table's totals
     // row takes that column's total off — a change that lives in the other
@@ -3180,6 +3335,14 @@ export class Worksheet {
         `cannot place table "${input.name}" over ${input.ref}: it overlaps the merged range ${ref}`,
       );
     }
+    // ExcelJS leaves what stands under an empty table's header where it is;
+    // the row Excel keeps there would take it in as data.
+    if (blank !== undefined)
+      for (let col = range.left; col <= range.right; col++)
+        if (this.cellAt(blank, col).value !== null)
+          throw new XcellError(
+            `cannot place table "${input.name}" with no rows of data: Excel keeps one empty row in such a table, and ${columnName(col)}${blank} is not empty`,
+          );
     const before = this.snapshotCells(footprint);
     try {
       // The header and totals cells are the core's to write, and it turns
@@ -3206,13 +3369,10 @@ export class Worksheet {
         ]) {
           const style = styles[col - range.left];
           if (!style) continue;
-          const cell = this.cellAt(row, col);
-          // The parts as `planTable` read and checked them, not read
-          // again: a getter could otherwise hand over something else.
-          for (const [part, value] of style)
-            (cell as unknown as Record<string, unknown>)[part] = value;
+          putStyle(this.cellAt(row, col), style);
         }
       this.core.addTable(input);
+      this.writeTotalResults(input.name, results);
     } catch (error) {
       this.restoreCells(before);
       throw error;
@@ -3234,7 +3394,7 @@ export class Worksheet {
     // `getTable` gives, as ExcelJS hands back the very same object
     // (4.4.0, measured 2026-12-19).
     const key = input.nameAttribute ?? input.name;
-    const table = new Table(this, key);
+    const table = new Table(this, key, blank !== undefined);
     this.setTableObject(key, table);
     return table;
   }
@@ -3271,7 +3431,8 @@ export class Worksheet {
     const key = name.toLowerCase();
     let table = this.tableObjects.get(key);
     if (!table) {
-      table = new Table(this, name);
+      // Read from a file, one empty row is how Excel writes a table with none.
+      table = new Table(this, name, true);
       this.tableObjects.set(key, table);
     }
     return table;
@@ -3327,12 +3488,6 @@ export class Worksheet {
     const model = fromCoreTable(entry);
     const was = parseRange(model.tableRef)!;
     const width = model.columns.length;
-    // Excel keeps a data row in every table, and the core turns down a
-    // table without one — the same rule `addTable` says out loud.
-    if (rows.length === 0)
-      throw new XcellError(
-        `cannot leave table "${model.name}" with no rows of data: Excel keeps at least one`,
-      );
     for (const [index, values] of rows.entries())
       if (values !== undefined && values.length > width)
         throw new XcellError(
@@ -3489,7 +3644,7 @@ export class Worksheet {
   commitTable(
     name: string,
     edits: readonly TableColumnEdit[],
-    rows: readonly TableRowEdit[] | undefined,
+    given: readonly TableRowEdit[] | undefined,
     stamp: string,
     renameTo: string | undefined,
     final: readonly string[] | undefined,
@@ -3498,6 +3653,7 @@ export class Worksheet {
     totalsRow: boolean | undefined,
     headerRow: boolean | undefined,
     buttons: readonly TableButtonEdit[],
+    results: readonly TableResultEdit[],
   ): void {
     this.fresh(); // before what this writes counts as all there was
     const entry = this.tableEntry(name);
@@ -3534,6 +3690,15 @@ export class Worksheet {
       1 -
       (model.headerRow ? 1 : 0) -
       (model.totalsRow ? 1 : 0);
+    // Excel keeps one empty row in a table with no data; one that is
+    // there already stays as it is.
+    const rows =
+      given?.length !== 0
+        ? given
+        : data === 1 &&
+            this.tableDataRows(name)[0]!.every((value) => value === null)
+          ? [undefined]
+          : [(final ?? model.columns).map(() => null)];
     const alsoHeight = rows !== undefined && rows.length !== data;
     // A commit that writes rows at all, which is what ExcelJS's own
     // writes the totals row over.
@@ -3563,8 +3728,14 @@ export class Worksheet {
     // A table a file left with **no data row** is not asked: the core
     // turns any change of its height down outright, and saying what
     // ExcelJS would write in a row that is the table's only one would
-    // only stand in the way of that.
-    if (model.totalsRow && (moves.length > 0 || (alsoRows && data > 0))) {
+    // only stand in the way of that. Nor is one whose totals row goes in
+    // this same commit: that is turned down below, saying to commit the
+    // toggle on its own.
+    if (
+      model.totalsRow &&
+      totalsRow === undefined &&
+      (moves.length > 0 || (alsoRows && data > 0))
+    ) {
       const after: (number | undefined)[] = model.columns.map(
         (_, index) => index,
       );
@@ -3635,7 +3806,12 @@ export class Worksheet {
     // whether any column draws one today — a table ExcelJS wrote with
     // every button hidden still has the filter, and the core would give
     // the new column the only button in it.
-    const hides = entry.autoFilter && moves.some((edit) => edit.kind === 'add');
+    // One of the columns going in may bring the filter along, too. A
+    // table with no header row has nowhere to draw a button.
+    const shows = (edit: TableColumnMove) =>
+      edit.kind === 'add' && model.headerRow && edit.more.filterButton;
+    const filtered = entry.autoFilter || moves.some(shows);
+    const hides = filtered && moves.some((edit) => edit.kind === 'add');
     // compat knows a table by the file's `name`, the core renames what
     // the formulas say, and a file that spells the two differently is
     // read as it is written — so one of those is turned down rather
@@ -3664,17 +3840,12 @@ export class Worksheet {
       // Everything a commit would be turned down for is said before any
       // of it is written, and that is worked out against the table as it
       // stands: a row or column change moves the row the toggle takes or
-      // gives back, and what a column totals cannot even be asked about
-      // while the table has no totals row. So the toggle is committed on
-      // its own, as taking a column out already is.
-      if (
-        moves.length > 0 ||
-        alsoRows ||
-        totals.length > 0 ||
-        buttons.length > 0
-      )
+      // gives back. So the toggle is committed on its own, as taking a
+      // column out already is — but for what the columns total, which
+      // the table keeps whether or not the row is shown.
+      if (moves.length > 0 || alsoRows || buttons.length > 0)
         throw new XcellError(
-          `cannot ${totalsRow ? 'show' : 'hide'} the totals row of table "${model.name}" while its rows, its columns, what they total or their filter buttons change: the toggle is worked out against the table as it stands, so commit it on its own, then the rest`,
+          `cannot ${totalsRow ? 'show' : 'hide'} the totals row of table "${model.name}" while its rows, its columns or their filter buttons change: the toggle is worked out against the table as it stands, so commit it on its own, then the rest`,
         );
     }
     let at = was.left;
@@ -3792,7 +3963,7 @@ export class Worksheet {
       const why = this.core.whyTableFilterIsStuck(held);
       if (why)
         throw new XcellError(
-          `cannot put a column into table "${model.name}", whose filter button it would have to hide: ${why.replace(/^[^:]*: /u, '')}`,
+          `cannot put a column into table "${model.name}", whose filter button it would have to show or hide: ${why.replace(/^[^:]*: /u, '')}`,
         );
     }
     // The toggle writes cells of its own, and it comes with no rows, so
@@ -3818,7 +3989,7 @@ export class Worksheet {
       // part is told right away, while this index is still the one the
       // column went in at — a later move carries the answer along.
       if (hides && edit.kind === 'add')
-        this.core.setTableFilterButton(held, edit.index, false);
+        this.core.setTableFilterButton(held, edit.index, shows(edit));
     }
     // The rows go in the same step, so a commit they turn down leaves
     // the columns as they were as well. A commit with nothing but names
@@ -3835,10 +4006,11 @@ export class Worksheet {
     // table is there — the stamp above settled that.
     // The toggle, which this commit holds on its own: nothing above it
     // has written a cell, and nothing below it has one to write.
-    if (totalsRow !== undefined) this.core.setTableTotalsRow(held, totalsRow);
-    if (headerRow !== undefined) this.core.setTableHeaderRow(held, headerRow);
     for (const { index, total } of totals)
       this.core.setTableTotal(held, index, total);
+    if (totalsRow !== undefined) this.core.setTableTotalsRow(held, totalsRow);
+    if (headerRow !== undefined) this.core.setTableHeaderRow(held, headerRow);
+    this.writeTotalResults(held, results);
     // How the table is drawn writes no cell, so it can go beside the
     // totals, before the names take the formulas along.
     if (style !== undefined)
@@ -3962,8 +4134,21 @@ export class Worksheet {
     for (const [offset, value] of edit.values.entries()) {
       const row = top + offset;
       if (row > last) break;
-      this.getCell(row, col).value = value ?? null;
+      const cell = this.getCell(row, col);
+      cell.value = value ?? null;
+      putStyle(cell, edit.more.style);
     }
+    if (model.headerRow) putStyle(this.getCell(was.top, col), edit.more.style);
+    const { total, result } = edit.more;
+    if (total !== undefined) {
+      this.core.setTableTotal(model.displayName, edit.index, total);
+      if (result !== undefined && model.totalsRow)
+        this.writeTotalResults(model.displayName, [
+          { index: edit.index, result },
+        ]);
+    }
+    if (model.totalsRow)
+      putStyle(this.getCell(was.bottom, col), edit.more.style);
   }
 
   /**
@@ -3977,6 +4162,42 @@ export class Worksheet {
    * formula it would rewrite that Excel would leave as it is, or
    * `undefined`.
    */
+  /**
+   * Keeps what each total comes to beside its formula. Only a formula has
+   * a result: a totals cell holding a label or nothing is left alone.
+   */
+  private writeTotalResults(
+    held: string,
+    results: readonly TableResultEdit[],
+  ): void {
+    for (const { index, result } of results) {
+      const cell = this.totalsCell(held, index);
+      const value = cell.value;
+      if (value.kind !== 'formula') continue;
+      const { result: _old, ...formula } = value;
+      // The core lets nobody write into a totals cell, since Excel reads it
+      // from the table; the formula it reads stays as it is here.
+      cell.putAsRead(result === undefined ? formula : { ...formula, result });
+    }
+  }
+
+  /** The totals cell of one column of the table the core calls `held`. */
+  private totalsCell(held: string, index: number): CoreCell {
+    const { ref } = this.core.tables.find((table) => table.name === held)!;
+    const range = parseRange(ref)!;
+    return this.core.cell(range.bottom, range.left + index);
+  }
+
+  /** @internal What the total of a table's column comes to, if it is said. */
+  tableTotalResult(name: string, index: number): CompatResult | undefined {
+    const entry = this.tableEntry(name);
+    if (!entry.totalsRow) return undefined;
+    const value = fromCoreValue(this.totalsCell(entry.name, index).value);
+    return typeof value === 'object' && value !== null && 'formula' in value
+      ? value.result
+      : undefined;
+  }
+
   /** Whether writing `rows` would move the table's totals row. */
   private movesTotalsRow(
     entry: ReturnType<Worksheet['tableEntry']>,
@@ -4244,7 +4465,13 @@ export class Worksheet {
     const letter = columnName(at);
     const reaches = (range: CellRange) => range.right >= at;
     for (const cell of this.core.cells())
-      if (cell.col >= at && (cell.row < table.top || cell.row > table.bottom))
+      // A cell stored with nothing in it, as the one a hidden totals row
+      // leaves, is the same wherever it stands.
+      if (
+        cell.col >= at &&
+        (cell.row < table.top || cell.row > table.bottom) &&
+        this.holds(cell.row, cell.col)
+      )
         return `the sheet holds ${cell.address}, outside the table's rows, which Excel would leave where it is`;
     for (const { min, max } of this.core.columnRanges())
       if (max >= at)
@@ -4498,25 +4725,49 @@ export class Worksheet {
 
   /**
    * How the sheet is shown, one object per window the workbook opens in
-   * (`<sheetViews>`). ExcelJS hands back the array it writes from, so
-   * `views[0].zoomScale = 50` reaches the file there; here it would
-   * change a copy nobody reads, so what is given is frozen all the way
-   * down (apps/docs/migration.md).
+   * (`<sheetViews>`). Changing the array, or a view in it, changes the
+   * sheet, as in ExcelJS.
    */
-  get views(): DeepReadonly<ViewModel>[] {
-    // The array is frozen too: `ws.views.push(…)` reaches the file in
-    // ExcelJS, and here it would only grow a copy nobody reads.
-    return deepFreeze(
-      this.core.views.map((view) => fromCoreView(view)),
-    ) as DeepReadonly<ViewModel>[];
+  get views(): Writable<ViewModel>[] {
+    return this.shownViews.give(() =>
+      this.unsaidViews === JSON.stringify(this.core.views)
+        ? []
+        : this.core.views.map((view) => fromCoreView(view)),
+    );
   }
 
+  /**
+   * @internal The view a sheet made here has before one is said. ExcelJS
+   * has none in `views` then, so that `views.push({…})` is the first.
+   */
+  unsaidViews: string | undefined;
+
+  private readonly shownViews = new Place<Writable<ViewModel>[]>({
+    mark: () => JSON.stringify(this.core.views),
+    write: (changed) => {
+      this.putViews(changed);
+      // The first cell past a freeze moves with it, and is said so here.
+      this.core.views.forEach(({ pane }, at) => {
+        const view = changed[at]!;
+        if (view.topLeftCell !== undefined && pane?.topLeftCell !== undefined)
+          view.topLeftCell = pane.topLeftCell;
+      });
+    },
+    name: () => `the views of "${this.name}"`,
+  });
+
   set views(views: readonly ViewLike[]) {
+    this.putViews(views);
+    this.shownViews.assigned(views);
+  }
+
+  private putViews(views: readonly ViewLike[]): void {
     this.ahead('views');
     if (!Array.isArray(views))
       throw new XcellError('worksheet views must be an array');
     const held = this.core.views;
     this.core.views = views.map((view, at) => toCoreView(view, at, held[at]));
+    this.unsaidViews = undefined;
   }
 
   // ===== conditional formatting ===========================================
@@ -4552,13 +4803,6 @@ export class Worksheet {
       this.cfAddedOver = true;
   }
 
-  /**
-   * The sheet's conditional formatting, one entry per
-   * `<conditionalFormatting>` of the file, as ExcelJS models it. ExcelJS
-   * hands back the array it writes from, so `push` and `rules[0].style = …`
-   * reach the file there; here they would change a copy nobody reads, so
-   * what is given is frozen all the way down (apps/docs/migration.md).
-   */
   /**
    * Which 2007 conditional formatting elements the sheet held when its
    * grouping was last known to line up with ExcelJS's, so a later call
@@ -4655,15 +4899,105 @@ export class Worksheet {
     );
   }
 
-  get conditionalFormattings(): DeepReadonly<ConditionalFormattingModel[]> {
+  /**
+   * The sheet's conditional formatting, one entry per
+   * `<conditionalFormatting>` of the file, as ExcelJS models it. Changing
+   * the array changes the sheet.
+   */
+  get conditionalFormattings(): Writable<ConditionalFormattingModel>[] {
     // The places this hands out are the ones a removal is asked by, so
     // this is where the grouping it must keep matching is pinned.
     this.cfBasis ??= this.cfSignature();
+    return this.formattings.give(() => {
+      const held = this.heldFormattings();
+      this.cfTold = held.map((one) => JSON.stringify(one));
+      return held;
+    });
+  }
+
+  set conditionalFormattings(
+    formattings: readonly ConditionalFormattingLike[],
+  ) {
+    if (!Array.isArray(formattings))
+      throw new XcellError('conditional formattings must be an array');
+    // Read first, so that what is there is told apart from what is new.
+    void this.conditionalFormattings;
+    this.putFormattings(formattings);
+    this.formattings.assigned(formattings);
+  }
+
+  private heldFormattings(): DeepReadonly<ConditionalFormattingModel[]> {
     return fromCoreConditionalFormats(
       this.core.conditionalFormats,
       this.core.extendedConditionalFormats,
       this.core.extendedConditionalFormatTwins,
     );
+  }
+
+  /**
+   * What each entry of the array handed over says, in the sheet's order.
+   * Nothing where the sheet groups them another way, and the array has to
+   * be read again before it can be changed.
+   */
+  private cfTold: readonly string[] | undefined;
+
+  private readonly formattings = new Place<
+    Writable<ConditionalFormattingModel>[]
+  >({
+    mark: () =>
+      this.cfTold === undefined
+        ? Symbol('unread')
+        : JSON.stringify(this.heldFormattings()),
+    write: (changed) => this.putFormattings(changed),
+    name: () => `the conditional formatting of "${this.name}"`,
+  });
+
+  /** Takes out the entries that went, and adds the new ones at the end. */
+  private putFormattings(changed: readonly ConditionalFormattingLike[]): void {
+    const was = this.cfTold!;
+    const said = changed.map((one) => JSON.stringify(one));
+    const stay = new Set<number>();
+    was.forEach((one, at) => {
+      if (one === said[stay.size]) stay.add(at);
+    });
+    const added = changed.slice(stay.size);
+    if (stay.size < was.length && added.length > 0)
+      this.checkReplaced(was, stay, said.slice(stay.size));
+    for (const one of added) planConditionalFormatting(one);
+    if (stay.size === 0 && was.length > 0) this.removeConditionalFormatting();
+    else if (stay.size < was.length)
+      this.removeConditionalFormatting((_, at) => stay.has(at));
+    for (const one of added) this.addConditionalFormatting(one);
+    this.cfTold =
+      this.heldFormattings().length === said.length ? said : undefined;
+  }
+
+  /**
+   * Refuses to put an entry in the place of another where that would not
+   * come out as said: a new rule ranks after the ones that stay, and has
+   * nothing of the Excel 2010 half of the one it replaces. An entry that
+   * says what it said is not written again either, since that could only
+   * lose what compat does not read of it.
+   */
+  private checkReplaced(
+    was: readonly string[],
+    stay: ReadonlySet<number>,
+    added: readonly string[],
+  ): void {
+    const ranks = (kept: boolean) =>
+      was
+        .filter((_, at) => stay.has(at) === kept)
+        .flatMap((one) => (JSON.parse(one) as ConditionalFormattingModel).rules)
+        .map((rule) => rule.priority);
+    if (
+      this.core.extendedConditionalFormats.length > 0 ||
+      this.core.extendedConditionalFormatTwins.size > 0 ||
+      added.some((one) => was.includes(one)) ||
+      Math.max(0, ...ranks(true)) > Math.min(...ranks(false))
+    )
+      throw new XcellError(
+        '@xcelljs/compat cannot change a conditional formatting in place here: written again, its rules would rank after the others, or lose what Excel 2010 added to them. Take it out with `removeConditionalFormatting` and add it with `addConditionalFormatting`; see https://xcelljs.github.io/xcelljs/migration',
+      );
   }
 
   /**
@@ -4783,7 +5117,12 @@ export interface ImageHolder {
   readonly book: Workbook;
   /** Takes a sheet out of the workbook (`ws.destroy()`). */
   removeSheet(sheet: { readonly core: CoreWorksheet }): void;
+  /** What a sheet is ordered by (`ws.orderNo`), and putting it elsewhere. */
+  orderNo(sheet: CoreWorksheet): number;
+  setOrderNo(sheet: CoreWorksheet, to: number): void;
   imageBytes(id: number): { data: Uint8Array; extension: string };
+  /** An empty workbook, to try something in. */
+  scratch(): Workbook;
   /** Says which id the bytes in a part were added under. */
   noteImagePart(part: string, id: number): void;
   /** The id for a picture's media part, counting from 0 as ExcelJS does. */
@@ -5050,6 +5389,18 @@ function rangeLinksOf(core: CoreWorksheet): [CellRange, string][] {
       found.push([where, link.ref]);
   }
   return found;
+}
+
+/**
+ * Gives a cell the parts of a column's style as they were read and
+ * checked, not read again: a getter could hand over something else.
+ */
+function putStyle(
+  cell: Cell,
+  style: readonly (readonly [string, unknown])[],
+): void {
+  for (const [part, value] of style)
+    (cell as unknown as Record<string, unknown>)[part] = value;
 }
 
 /** What a totals cell holds, said in a refusal. */

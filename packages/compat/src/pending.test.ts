@@ -61,23 +61,19 @@ describe('what compat does not carry yet', () => {
 
   it('refuses what it would otherwise drop on the floor', () => {
     const workbook = new Workbook();
-    // ExcelJS lets a sheet be added hidden; the core cannot hide one yet.
     expect(() =>
-      workbook.addWorksheet('S', { state: 'hidden' } as never),
+      workbook.addWorksheet('S', { orientation: 'x' } as never),
     ).toThrow(/addWorksheet options/);
     const sheet = workbook.addWorksheet('S');
-    // README: `addRow(rowValues, 'i')` — take the style of the row above.
-    expect(() => sheet.addRow(['a'], 'i')).toThrow(/row style "i"/);
-    expect(() => sheet.addRows([['a']], 'i')).toThrow(/row style "i"/);
-    expect(sheet.addRow(['a'], 'n').number).toBe(1);
+    // ExcelJS's streaming sheet ignores the style of the row above.
+    const streamed = new WorkbookWriter().addWorksheet('S');
+    expect(() => streamed.addRow(['a'], 'i')).toThrow(/row style "i"/);
+    expect(streamed.addRow(['a'], 'n').number).toBe(1);
     // A column definition carrying something compat does not know would
     // otherwise be dropped without a word.
     expect(() => {
       sheet.columns = [{ key: 'd', values: [1, 2] }] as never;
     }).toThrow(/`values` in a column definition/);
-    expect(() => {
-      sheet.state = 'hidden';
-    }).toThrow(/visibility/);
   });
 
   it('puts every pending name on its own class', () => {

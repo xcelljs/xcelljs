@@ -2,7 +2,7 @@
 // bundled and minified by Vite, then gzipped. exceljs's `browser` field names
 // a file it has bundled and minified itself, which is what Vite takes.
 //
-//   pnpm --filter @xcelljs/core build
+//   pnpm turbo build --filter=@xcelljs/compat
 //   pnpm --filter @xcelljs/bench size
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -32,6 +32,14 @@ const programs = {
   'xcelljs: everything': `
     import * as xcelljs from '@xcelljs/core';
     globalThis.run = xcelljs;`,
+  'compat: anything': `
+    import ExcelJS from '@xcelljs/compat';
+    globalThis.run = async (bytes) => {
+      const wb = new ExcelJS.Workbook();
+      await wb.xlsx.load(bytes);
+      wb.worksheets[0].getCell('A1').value = 1;
+      return await wb.xlsx.writeBuffer();
+    };`,
   'exceljs: anything': `
     import ExcelJS from 'exceljs';
     globalThis.run = async (bytes) => {

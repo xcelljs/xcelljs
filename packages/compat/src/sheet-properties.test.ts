@@ -76,6 +76,14 @@ describe('SheetProperties', () => {
     expect(properties.tabColor).toBeUndefined();
   });
 
+  it('lists the parts of a tab colour that are there, as ExcelJS does', () => {
+    const { properties } = bucket();
+    properties.tabColor = { argb: 'FFFF0000' };
+    expect(Object.keys(properties.tabColor!)).toEqual(['argb']);
+    properties.tabColor!.tint = 0.5;
+    expect(Object.keys(properties.tabColor!)).toEqual(['argb', 'tint']);
+  });
+
   it('counts a change made through one of them as having been told', () => {
     const { properties } = bucket();
     properties.outlineProperties!.summaryRight = false;

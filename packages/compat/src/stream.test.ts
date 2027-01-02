@@ -130,16 +130,16 @@ describe('the streaming surface', () => {
     expect(() => new WorkbookWriter({ path: 'out.xlsx' } as never)).toThrow(
       /`path`/,
     );
-    expect(() => new WorkbookWriter({ zip: { store: true } } as never)).toThrow(
-      /`zip.store`/,
-    );
-    // The two it takes, and the one it takes and does not need.
+    expect(
+      () => new WorkbookWriter({ zip: { comment: 'x' } } as never),
+    ).toThrow(/`zip.comment`/);
+    // What it takes, needed or not: how hard to compress changes nothing.
     expect(
       () =>
         new WorkbookWriter({
           useSharedStrings: true,
           useStyles: false,
-          zip: { forceZip64: true },
+          zip: { forceZip64: true, store: false, zlib: { level: 9 } },
         }),
     ).not.toThrow();
   });

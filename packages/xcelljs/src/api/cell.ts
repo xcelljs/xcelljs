@@ -157,10 +157,12 @@ export class Cell {
    * group it names and all, without asking whether this sheet has that
    * group: for code mirroring a file it has read, such as a streaming
    * reader's buffer. A group a workbook is going to write is made with
-   * {@link Worksheet.shareFormula}, which keeps its anchor in step.
+   * {@link Worksheet.shareFormula}, which keeps its anchor in step. Nor is
+   * it asked whether the cell is a table's to write, as a file holds what
+   * the table says: the caller leaves the formula of a total as it is.
    */
   putAsRead(value: CellValue): void {
-    this.part.setCell(this.row, this.col, value, this.styleIndex());
+    this.part.setCell(this.row, this.col, value, this.styleIndex(), true);
   }
 
   /**
@@ -247,6 +249,15 @@ export class Cell {
    */
   get hasOwnStyle(): boolean {
     return this.part.cell(this.row, this.col)?.style !== undefined;
+  }
+
+  /**
+   * @internal Whether the cell carries a format of its own that is not the
+   * workbook's plain one (`s="0"`). LibreOffice writes that one on the empty
+   * cells of a row, where it says nothing.
+   */
+  get formatted(): boolean {
+    return (this.part.cell(this.row, this.col)?.style ?? 0) !== 0;
   }
 
   private styleIndex(): number {

@@ -12,6 +12,7 @@ import {
 } from '@xcelljs/core';
 
 import { blocksOf } from './blocks';
+import { Place } from './live';
 import {
   fromCoreValidation,
   sameValidation,
@@ -95,9 +96,20 @@ export class DataValidations {
   /**
    * Every rule of the sheet, cell by cell, as ExcelJS holds them. A
    * sheet whose rules cover more cells than {@link
-   * MAX_VALIDATION_CELLS} says so rather than lay them out.
+   * MAX_VALIDATION_CELLS} says so rather than lay them out. Changing it,
+   * or a rule in it, changes the sheet.
    */
   get model(): ValidationModel {
+    return this.laid.give(() => this.layOut());
+  }
+
+  private readonly laid = new Place<ValidationModel>({
+    mark: () => JSON.stringify(this.sheet.core.dataValidations),
+    write: (changed) => this.put(changed),
+    name: () => `the data validations of "${this.sheet.name}"`,
+  });
+
+  private layOut(): ValidationModel {
     const model: ValidationModel = {};
     let covered = 0;
     for (const entry of this.sheet.core.dataValidations) {
@@ -137,6 +149,11 @@ export class DataValidations {
    * its relative references count from.
    */
   set model(value: ValidationModelInput | null | undefined) {
+    this.put(value);
+    this.laid.assigned(value);
+  }
+
+  private put(value: ValidationModelInput | null | undefined): void {
     if (value !== null && value !== undefined && typeof value !== 'object')
       throw new XcellError('a sheet’s data validations must be an object');
     this.sheet.beforeCommit('a data validation');

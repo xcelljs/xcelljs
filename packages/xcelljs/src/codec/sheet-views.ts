@@ -171,6 +171,31 @@ export function readSheetViews(
 }
 
 /**
+ * The sheet's views with its tab picked in none of them, or `undefined`
+ * where it is picked in none already. Nothing else of a view is touched.
+ */
+export function unpickedViews(
+  markup: string | undefined,
+  ns: Spelling,
+): string | undefined {
+  if (!markup) return undefined;
+  const edits = childrenOf(rootOf(markup, 3, ns)).flatMap((child) => {
+    const { attributes, open } = child.node;
+    if (
+      !is(child, 'sheetView') ||
+      !isTrue(getAttribute(attributes, 'tabSelected') ?? '0')
+    )
+      return [];
+    const text = editStartTag(
+      markup.slice(open.start, open.end),
+      new Map([['tabSelected', undefined]]),
+    );
+    return [{ start: open.start, end: open.end, text }];
+  });
+  return edits.length === 0 ? undefined : splice(markup, edits);
+}
+
+/**
  * The sheet's views with the first one frozen as asked (or unfrozen for
  * `undefined`), which is how both `frozen` setters say it: freezing is a
  * view's pane, so one writer says the whole of `<sheetViews>`.

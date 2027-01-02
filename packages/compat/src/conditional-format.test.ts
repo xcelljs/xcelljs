@@ -101,6 +101,16 @@ describe('the types ExcelJS declares', () => {
 });
 
 describe('the ref a conditional formatting covers', () => {
+  it('may be whole columns or rows, said as the cells they hold', () => {
+    expect(refRanges('A:C $d:$D 1:3 $2:$2 B2')).toEqual([
+      'A1:C1048576',
+      'd1:D1048576',
+      'A1:XFD3',
+      'A2:XFD2',
+      'B2',
+    ]);
+  });
+
   it('is one range or several, spelled as the file spells them', () => {
     expect(refRanges('A1:E7')).toEqual(['A1:E7']);
     // ExcelJS hands `ref` straight to `sqref`, which separates ranges with
@@ -186,7 +196,8 @@ describe('the rules compat gives the core', () => {
         .rules[0],
     ).toEqual({ type: 'iconSet', iconSet: '3Arrows', showValue: false });
     expect(
-      plan([{ type: 'dataBar', color: { argb: 'FF638EC6' } }]).rules[0],
+      plan([{ type: 'dataBar', gradient: true, color: { argb: 'FF638EC6' } }])
+        .rules[0],
     ).toEqual({ type: 'dataBar', color: { rgb: 'FF638EC6' } });
   });
 
@@ -199,7 +210,7 @@ describe('the rules compat gives the core', () => {
     });
   });
 
-  it('takes the data bar fields that say what the core writes anyway', () => {
+  it('takes every data bar field ExcelJS reads back', () => {
     // ExcelJS reads every one of these back out of a file it wrote, so a
     // copy must not be refused for saying what is already true.
     expect(
@@ -219,10 +230,14 @@ describe('the rules compat gives the core', () => {
           direction: 'leftToRight',
         },
       ]).rules[0],
-    ).toMatchObject({ type: 'dataBar' });
-    expect(() =>
-      plan([{ type: 'dataBar', color: { argb: 'FF638EC6' }, gradient: false }]),
-    ).toThrow(/`gradient` in a conditional format/);
+    ).toMatchObject({
+      type: 'dataBar',
+      gradient: true,
+      minLength: 0,
+      maxLength: 100,
+      negativeColor: 'same',
+      direction: 'leftToRight',
+    });
     expect(() =>
       plan([
         {
@@ -320,7 +335,9 @@ describe('the rules compat gives the core', () => {
     ).toMatchObject({ stopIfTrue: true });
     // A colour by theme, which has no `argb`.
     expect(
-      plan([{ type: 'dataBar', color: { theme: 4, tint: 0.4 } }]).rules[0],
+      plan([
+        { type: 'dataBar', gradient: true, color: { theme: 4, tint: 0.4 } },
+      ]).rules[0],
     ).toEqual({ type: 'dataBar', color: { theme: 4, tint: 0.4 } });
     // A colour scale with no colours at all: the core refuses it later,
     // and nothing here invents one.
@@ -352,7 +369,8 @@ describe('the rules compat gives the core', () => {
     ).toEqual({ type: 'expression', formula: 'A1>1' });
     // The three that draw themselves need none.
     expect(
-      plan([{ type: 'dataBar', color: { argb: 'FF638EC6' } }]).rules[0],
+      plan([{ type: 'dataBar', gradient: true, color: { argb: 'FF638EC6' } }])
+        .rules[0],
     ).toEqual({ type: 'dataBar', color: { rgb: 'FF638EC6' } });
   });
 

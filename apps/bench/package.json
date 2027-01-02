@@ -10,11 +10,13 @@
     "stream": "node --expose-gc stream.mjs",
     "compare": "node --expose-gc compare.mjs",
     "styled": "node styled.mjs",
-    "size": "node size.mjs"
+    "size": "node size.mjs",
+    "files": "node files.mjs"
   },
   "devDependencies": {
     "exceljs": "4.4.0",
     "vite": "catalog:",
+    "@xcelljs/compat": "workspace:*",
     "@xcelljs/core": "workspace:*"
   }
 }

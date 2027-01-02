@@ -10,7 +10,9 @@ describe('the csv options compat carries', () => {
   it('names what it cannot do', () => {
     const read = (options: object) => () => readOptions(options);
     const write = (options: object) => () => writeOptions(options);
-    expect(read({ encoding: 'x' })).toThrow('`encoding` in csv.read options');
+    expect(read({ separator: 'x' })).toThrow('`separator` in csv.read options');
+    expect(read({ encoding: 'latin1' })).toThrow(/as UTF-8 .*not as "latin1"/);
+    expect(read({ encoding: 'UTF-8' })).not.toThrow();
     expect(read({ parserOptions: { headers: true } })).toThrow(
       '`headers` in csv.read `parserOptions`',
     );

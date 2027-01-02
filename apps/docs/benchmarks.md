@@ -5,9 +5,9 @@ Measured on 2026-12-25, and the styled workbooks on 2026-12-27, with xcelljs as 
 was on the day (before its first release), Node.js 24.23.0 and macOS 27.3.1, on an
 Apple M1 Pro with 32 GB of memory.
 
-In short: xcelljs streams a large file out in half the time and under a third of
-the memory, and reads and edits faster. **Building a styled workbook from nothing
-is no faster**, and the browser bundle is smaller but not small.
+In short: xcelljs streams a large file with dates or formats out in half the time and
+under a third of the memory, and reads and edits faster. **Writing plain numbers and
+text, and building a styled workbook from nothing, are no faster**, and the browser bundle is smaller but not small.
 
 Your files and machine will give other numbers. The ratios are what to look at,
 and [running them yourself](#running-them) is better still.
@@ -32,6 +32,14 @@ and [running them yourself](#running-them) is better still.
 the rows go by. For xcelljs it is about the same at 100,000 rows (1.8 MB) as at a
 million; for ExcelJS it grows (2.0 MB to 11.8 MB). Most of the peak is room
 Node.js takes for short-lived objects, not data either library keeps.
+
+Without dates or formats the writing is even. ExcelJS then needs no `useStyles`, which is
+what takes it the longer time above. At 100,000 rows of 10 columns, measured on 2027-01-02:
+
+| No dates or formats        | xcelljs        | ExcelJS        |             |
+| -------------------------- | -------------- | -------------- | ----------- |
+| Writing                    | 0.76 s, 109 MB | 0.80 s, 164 MB | the same    |
+| Reading what ExcelJS wrote | 0.92 s, 108 MB | 1.14 s, 156 MB | 1.2x faster |
 
 With shared strings instead of text in each cell, both keep every distinct text in
 memory. At 100,000 rows:
@@ -66,12 +74,13 @@ Bundled and minified by Vite 8, then gzipped.
 
 | Program                               | Minified | gzip   |
 | ------------------------------------- | -------- | ------ |
-| xcelljs: read, edit, write a workbook | 513 KB   | 158 KB |
-| xcelljs: stream rows out              | 416 KB   | 131 KB |
-| xcelljs: stream rows in               | 350 KB   | 110 KB |
-| xcelljs: stream CSV in and out        | 48 KB    | 19 KB  |
-| xcelljs: everything it exports        | 543 KB   | 167 KB |
-| ExcelJS: anything                     | 909 KB   | 249 KB |
+| xcelljs: read, edit, write a workbook | 534 KB   | 165 KB |
+| xcelljs: stream rows out              | 417 KB   | 131 KB |
+| xcelljs: stream rows in               | 353 KB   | 110 KB |
+| xcelljs: stream CSV in and out        | 44 KB    | 17 KB  |
+| xcelljs: everything it exports        | 563 KB   | 173 KB |
+| `@xcelljs/compat`: anything           | 770 KB   | 232 KB |
+| ExcelJS: anything                     | 905 KB   | 248 KB |
 
 ExcelJS gives bundlers one finished file, so its size does not depend on what is
 used of it.
@@ -110,6 +119,7 @@ From a clone of the repository:
 pnpm install
 pnpm --filter @xcelljs/core build
 pnpm --filter @xcelljs/bench compare 1000000   # about 5 minutes
+pnpm --filter @xcelljs/bench compare 100000 --plain   # no dates or formats
 pnpm --filter @xcelljs/bench styled 3          # about a minute
 pnpm --filter @xcelljs/bench size
 ```

@@ -8,6 +8,7 @@ import type { NewElement } from './scope';
 import {
   MAX_COLUMNS,
   MAX_ROWS,
+  columnName,
   formatRange,
   parseRange,
 } from '../model/address';
@@ -999,6 +1000,40 @@ export function columnReference(table: string, column: string): string {
   return / $|^ /u.test(column)
     ? `${table}[[${escaped}]]`
     : `${table}[${escaped}]`;
+}
+
+/**
+ * A formula of a table's totals row with the columns it reads written as
+ * plain ranges (`SUBTOTAL(109,Sales[Q1])` as `SUBTOTAL(109,S!$B$2:$B$5)`),
+ * which is what Excel's Convert to Range leaves there (16.118, measured
+ * 2027-01-02). `undefined` where it says anything of the table besides:
+ * nothing here works that out.
+ */
+export function withoutTable(
+  formula: string,
+  table: TableModel,
+  sheet: string,
+): string | undefined {
+  // A name inside a string is not a reference.
+  if (formula.includes('"')) return undefined;
+  const top = table.ref.top + (table.headerRow ? 1 : 0);
+  const bottom = table.ref.bottom - 1;
+  let written = formula;
+  table.columns.forEach((column, at) => {
+    const name = columnName(table.ref.left + at);
+    const reference = columnReference(table.name, column).replace(
+      /[\\^$.*+?()[\]{}|]/g,
+      '\\$&',
+    );
+    // `MySales[Q1]` ends the same way, and is another table's.
+    written = written.replace(
+      new RegExp(`(?<![\\p{L}\\p{N}_.\\\\!\\]])${reference}`, 'gu'),
+      () => `${sheet}!$${name}$${top}:$${name}$${bottom}`,
+    );
+  });
+  return written.includes('[') || mentionsTable(written, table.name)
+    ? undefined
+    : written;
 }
 
 /**

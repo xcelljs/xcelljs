@@ -3,7 +3,7 @@
  * the same file (measured 2026-11-30).
  */
 import type { Row } from './row';
-import type { WorksheetReader } from './stream-reader';
+import type { HyperlinkReader, WorksheetReader } from './stream-reader';
 
 import { describe, expect, it } from 'vitest';
 
@@ -30,22 +30,36 @@ async function rows(body: string): Promise<Uint8Array> {
   return repack(bytes, { [part]: () => new TextEncoder().encode(made) });
 }
 
+/**
+ * A value as a streaming read gives it: it has not seen the cells that read
+ * a shared formula yet, and like ExcelJS's own says nothing of them.
+ */
+function own(value: unknown): unknown {
+  const held = value as { shareType?: string } | null | undefined;
+  if (held?.shareType !== 'shared') return value;
+  const { shareType: _, ref: __, ...rest } = held as Record<string, unknown>;
+  return rest;
+}
+
 /** Every row of every sheet, read as a file and read as a stream. */
 async function both(
   bytes: Uint8Array,
 ): Promise<{ loaded: string[]; streamed: string[] }> {
-  const say = (sheet: string, row: Row): string =>
-    `${sheet} ${row.number} ${JSON.stringify(row.values)}`;
+  const say = (sheet: string, row: Row, values: unknown): string =>
+    `${sheet} ${row.number} ${JSON.stringify(values)}`;
   const streamed: string[] = [];
   for await (const sheet of new stream.xlsx.WorkbookReader(bytes, {
     hyperlinks: 'cache',
   }))
-    for await (const row of sheet) streamed.push(say(sheet.name, row));
+    for await (const row of sheet)
+      streamed.push(say(sheet.name, row, row.values));
   const loaded: string[] = [];
   const wb = new Workbook();
   await wb.xlsx.load(bytes);
   for (const sheet of wb.worksheets)
-    sheet.eachRow((row) => loaded.push(say(sheet.name, row)));
+    sheet.eachRow((row) =>
+      loaded.push(say(sheet.name, row, (row.values as unknown[]).map(own))),
+    );
   return { loaded, streamed };
 }
 
@@ -286,7 +300,7 @@ describe('reading a workbook row by row', () => {
     // ExcelJS leaves both out unless it is asked for them (4.4.0
     // measured) — though a date is still a date here, since the core
     // reads the formats to tell one (apps/docs/migration.md).
-    expect(await read()).toEqual({ bold: null, linked: 'site' });
+    expect(await read()).toEqual({ bold: undefined, linked: 'site' });
     expect(await read({ styles: 'cache', hyperlinks: 'cache' })).toEqual({
       bold: expect.objectContaining({ bold: true }),
       linked: { text: 'site', hyperlink: 'https://example.com/' },
@@ -405,7 +419,7 @@ describe('reading a workbook row by row', () => {
           const values = (row.values as unknown[]).map((value, col) => {
             if (col === 0) return value;
             const cell = sheet.getCell(number, col);
-            return cell.isMerged && cell.master !== cell ? null : value;
+            return cell.isMerged && cell.master !== cell ? null : own(value);
           });
           loaded.push(say(sheet.name, number, values));
         });
@@ -529,24 +543,79 @@ describe('reading a workbook row by row', () => {
     expect(bold).toEqual([true, true]);
   });
 
-  it('says what the events cannot tell, and tells what went wrong', async () => {
+  it('tells the links and the parts of the file as events', async () => {
+    const wb = new Workbook();
+    const ws = wb.addWorksheet('S');
+    ws.getCell('A1').value = { text: 'in', hyperlink: "#'T'!A1" };
+    ws.getCell('A2').value = { text: 'out', hyperlink: 'https://a.example/' };
+    wb.addWorksheet('T').getCell('A1').value = 1;
+    const bytes = new Uint8Array(await wb.xlsx.writeBuffer());
+    const target = {
+      type: 7,
+      rId: 'rId1',
+      target: 'https://a.example/',
+      targetMode: 'External',
+    };
+    const options = { hyperlinks: 'emit', entries: 'emit' } as const;
+
+    const told: unknown[] = [];
+    const reader = new stream.xlsx.WorkbookReader(bytes, options);
+    reader.on('entry', (entry) => told.push(entry));
+    reader.on('worksheet', (sheet: WorksheetReader) => {
+      sheet.on('row', (row: Row) => told.push(row.number));
+      sheet.on('hyperlink', (link) => told.push(link));
+    });
+    reader.on('hyperlinks', (links: HyperlinkReader) => {
+      expect(links.workbook).toBe(reader);
+      links.on('hyperlink', (link: object) => told.push([links.id, link]));
+      links.on('finished', () => told.push('read'));
+      void links.read();
+    });
+    await reader.read();
+    await new Promise((done) => setTimeout(done));
+    expect(told.filter((one) => !Array.isArray(one) && one !== 'read')).toEqual(
+      [
+        { type: 'workbook' },
+        { type: 'shared-strings' },
+        { type: 'styles' },
+        { type: 'worksheet', id: '1' },
+        1,
+        2,
+        { ref: 'A1', rId: undefined },
+        { ref: 'A2', rId: 'rId1' },
+        { type: 'hyperlinks', id: '1' },
+        { type: 'worksheet', id: '2' },
+        1,
+      ],
+    );
+    expect(told).toContainEqual([1, target]);
+    expect(told).toContain('read');
+
+    // One by one, with the links alone, and by the sheets alone.
+    const kinds = async (more: object) => {
+      const seen: string[] = [];
+      const parsing = new stream.xlsx.WorkbookReader(bytes, more);
+      for await (const { eventType, value } of parsing.parse())
+        seen.push(`${eventType} ${value.id}`);
+      return seen;
+    };
+    expect(await kinds({ hyperlinks: 'emit' })).toEqual([
+      'worksheet 1',
+      'hyperlinks 1',
+      'worksheet 2',
+    ]);
+    expect(await kinds({ ...options, worksheets: 'ignore' })).toEqual([
+      'hyperlinks 1',
+    ]);
+    const rows: unknown[] = [];
+    for await (const sheet of new stream.xlsx.WorkbookReader(bytes, options))
+      for await (const row of sheet) rows.push(row.getCell(1).value);
+    // The cells are left without their links, as in ExcelJS.
+    expect(rows).toEqual(['in', 'out', 1]);
+  });
+
+  it('tells what went wrong', async () => {
     const bytes = await written();
-    // ExcelJS puts the links and the parts of the file on events of
-    // their own; compat gives neither, so it says so rather than
-    // leaving a listener waiting.
-    for (const [options, says] of [
-      [{ hyperlinks: 'emit' }, /`hyperlinks` events/],
-      [{ entries: 'emit' }, /`entry` events/],
-    ] as const) {
-      const asking = new stream.xlsx.WorkbookReader(bytes, options);
-      // Reading them one by one is what ExcelJS's own iterator does
-      // with those events, so that way is left alone.
-      expect((await readAll(bytes, options)).length).toBeGreaterThan(0);
-      let said: unknown;
-      asking.on('error', (error: Error) => (said = error.message));
-      await asking.read();
-      expect(said).toMatch(says);
-    }
     // A sheet that cannot be read through says so on the sheet, and
     // the workbook hears it because nothing else is listening there.
     const torn = repack(bytes, {

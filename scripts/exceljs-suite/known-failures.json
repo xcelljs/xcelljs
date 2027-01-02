@@ -1,0 +1,289 @@
+{
+  "tests": 269,
+  "kinds": {
+    "identity": "the value is equal, and not the same object",
+    "refused": "compat refuses what ExcelJS takes, then drops, shortens or writes for Excel to repair",
+    "message": "the same thing is refused, in other words",
+    "differs": "compat gives another result",
+    "missing": "compat does not have it yet, and says so",
+    "inner": "the test reads a field inside ExcelJS"
+  },
+  "failures": {
+    "identity": [
+      {
+        "test": "integration/gold.spec.js > Gold Book Read Values",
+        "why": "`getColumn` makes a handle each time; the test compares objects"
+      },
+      {
+        "test": "integration/pr/test-pr-1487.spec.js > github issues pull request 1487 - lastColumn with an empty column Reading 1904.xlsx",
+        "why": "`getColumn` makes a handle each time; the test compares objects"
+      },
+      {
+        "test": "integration/workbook/workbook.spec.js > Workbook Serialise Duplicate Rows Duplicate rows with styles properly",
+        "why": "a style read from two cells is two objects"
+      },
+      {
+        "test": "integration/worksheet-xlsx-writer.spec.js > WorksheetWriter Values stores values properly",
+        "why": "a `Date` read from a cell is a new object each time; the test compares objects"
+      },
+      {
+        "test": "integration/worksheet-xlsx-writer.spec.js > WorksheetWriter Values adds columns",
+        "why": "`getColumn` makes a handle each time; the test compares objects"
+      },
+      {
+        "test": "integration/worksheet-xlsx-writer.spec.js > WorksheetWriter Values adds rows by object",
+        "why": "a `Date` read from a cell is a new object each time; the test compares objects"
+      },
+      {
+        "test": "integration/worksheet-xlsx-writer.spec.js > WorksheetWriter Values adds rows by contiguous array",
+        "why": "a `Date` read from a cell is a new object each time; the test compares objects"
+      },
+      {
+        "test": "integration/worksheet-xlsx-writer.spec.js > WorksheetWriter Values adds rows by sparse array",
+        "why": "a `Date` read from a cell is a new object each time; the test compares objects"
+      },
+      {
+        "test": "integration/worksheet.spec.js > Worksheet Values stores values properly",
+        "why": "a `Date` read from a cell is a new object each time; the test compares objects"
+      },
+      {
+        "test": "integration/worksheet.spec.js > Worksheet Values adds columns",
+        "why": "`getColumn` makes a handle each time; the test compares objects"
+      },
+      {
+        "test": "integration/worksheet.spec.js > Worksheet Values adds rows by object",
+        "why": "a `Date` read from a cell is a new object each time; the test compares objects"
+      },
+      {
+        "test": "integration/worksheet.spec.js > Worksheet Values adds rows by contiguous array",
+        "why": "a `Date` read from a cell is a new object each time; the test compares objects"
+      },
+      {
+        "test": "integration/worksheet.spec.js > Worksheet Values adds rows by sparse array",
+        "why": "a `Date` read from a cell is a new object each time; the test compares objects"
+      },
+      {
+        "test": "integration/worksheet.spec.js > Worksheet Values inserts rows by object",
+        "why": "a `Date` read from a cell is a new object each time; the test compares objects"
+      },
+      {
+        "test": "integration/worksheet.spec.js > Worksheet Values inserts rows by contiguous array",
+        "why": "a `Date` read from a cell is a new object each time; the test compares objects"
+      },
+      {
+        "test": "integration/worksheet.spec.js > Worksheet Values inserts rows by sparse array",
+        "why": "a `Date` read from a cell is a new object each time; the test compares objects"
+      },
+      {
+        "test": "unit/doc/worksheet.values.spec.js > Worksheet Values stores values properly",
+        "why": "a `Date` read from a cell is a new object each time; the test compares objects"
+      },
+      {
+        "test": "unit/doc/worksheet.values.spec.js > Worksheet Values adds columns",
+        "why": "`getColumn` makes a handle each time; the test compares objects"
+      },
+      {
+        "test": "unit/doc/worksheet.values.spec.js > Worksheet Values adds rows by object",
+        "why": "a `Date` read from a cell is a new object each time; the test compares objects"
+      },
+      {
+        "test": "unit/doc/worksheet.values.spec.js > Worksheet Values adds rows by contiguous array",
+        "why": "a `Date` read from a cell is a new object each time; the test compares objects"
+      },
+      {
+        "test": "unit/doc/worksheet.values.spec.js > Worksheet Values adds rows by sparse array",
+        "why": "a `Date` read from a cell is a new object each time; the test compares objects"
+      }
+    ],
+    "refused": [
+      {
+        "test": "integration/issues/issue-1027-sheet-defined-data-validate.spec.js > github issues issue 1027 - Broken due to Cannot set property 'marked' of undefined error",
+        "why": "`dataValidations.model` laid out over whole columns, a million cells"
+      },
+      {
+        "test": "integration/workbook/workbook.spec.js > Workbook Serialise xlsx file",
+        "why": "`textRotation: -91`, which ExcelJS drops: it goes from -90 to 90"
+      },
+      {
+        "test": "integration/workbook/workbook.spec.js > Workbook Serialise printTitlesColumn",
+        "why": "`printTitlesRow = \"A:B\"`, which names columns"
+      },
+      {
+        "test": "integration/workbook/workbook.spec.js > Workbook Serialise dataValidations",
+        "why": "a `decimal` rule with no `formulae`, which Excel does not take"
+      },
+      {
+        "test": "integration/workbook/workbook.spec.js > Workbook Serialise Xlsx Zip Compression xlsx file with best compression",
+        "why": "`textRotation: -91`, which ExcelJS drops: it goes from -90 to 90"
+      },
+      {
+        "test": "integration/workbook/workbook.spec.js > Workbook Serialise Xlsx Zip Compression xlsx file with default compression",
+        "why": "`textRotation: -91`, which ExcelJS drops: it goes from -90 to 90"
+      },
+      {
+        "test": "integration/workbook/workbook.spec.js > Workbook Serialise Xlsx Zip Compression xlsx file with fast compression",
+        "why": "`textRotation: -91`, which ExcelJS drops: it goes from -90 to 90"
+      },
+      {
+        "test": "integration/workbook/workbook.spec.js > Workbook Serialise Xlsx Zip Compression xlsx file with no compression",
+        "why": "`textRotation: -91`, which ExcelJS drops: it goes from -90 to 90"
+      },
+      {
+        "test": "integration/workbook/workbook.spec.js > Workbook Sheet Views frozen panes",
+        "why": "two views of one sheet in the same window"
+      },
+      {
+        "test": "integration/workbook/workbook.spec.js > Workbook Sheet Views serialises split panes",
+        "why": "two views of one sheet in the same window"
+      },
+      {
+        "test": "integration/workbook-xlsx-reader.spec.js > WorkbookReader Serialise xlsx file",
+        "why": "`textRotation: -91`, which ExcelJS drops: it goes from -90 to 90"
+      },
+      {
+        "test": "integration/workbook-xlsx-reader.spec.js > WorkbookReader with a spreadsheet that is missing some files in the zip container should not break",
+        "why": "a file that is no workbook, which ExcelJS reads as an empty one"
+      },
+      {
+        "test": "integration/workbook-xlsx-writer/workbook-xlsx-writer.spec.js > WorkbookWriter Serialise xlsx file",
+        "why": "`textRotation: -91`, which ExcelJS drops: it goes from -90 to 90"
+      },
+      {
+        "test": "integration/workbook-xlsx-writer/workbook-xlsx-writer.spec.js > WorkbookWriter Serialise Without styles",
+        "why": "`textRotation: -91`, which ExcelJS drops: it goes from -90 to 90"
+      },
+      {
+        "test": "integration/workbook-xlsx-writer/workbook-xlsx-writer.spec.js > WorkbookWriter Serialise serializes and deserializes dataValidations",
+        "why": "a `decimal` rule with no `formulae`, which Excel does not take"
+      },
+      {
+        "test": "integration/workbook-xlsx-writer/workbook-xlsx-writer.spec.js > WorkbookWriter Serialise with zip compression option",
+        "why": "`textRotation: -91`, which ExcelJS drops: it goes from -90 to 90"
+      },
+      {
+        "test": "integration/worksheet.spec.js > Worksheet Values when worksheet name is longer than 31 keep first 31 characters",
+        "why": "a sheet name over 31 characters, which ExcelJS shortens"
+      },
+      {
+        "test": "integration/worksheet.spec.js > Worksheet When passed a non-Excel file Should not break when importing a .numbers file",
+        "why": "a file that is no workbook, which ExcelJS reads as an empty one"
+      },
+      {
+        "test": "end-to-end/express.spec.js > Express downloads a workbook",
+        "why": "`textRotation: -91`, which ExcelJS drops: it goes from -90 to 90"
+      },
+      {
+        "test": "unit/doc/worksheet.values.spec.js > Worksheet Values Splice Rows Remove defined names",
+        "why": "the defined name `single-A1`, which Excel does not take"
+      },
+      {
+        "test": "unit/doc/worksheet.values.spec.js > Worksheet Values Splice Rows Insert defined names",
+        "why": "the defined name `single-A1`, which Excel does not take"
+      },
+      {
+        "test": "unit/doc/worksheet.values.spec.js > Worksheet Values Splice Rows Replace defined names",
+        "why": "the defined name `single-A1`, which Excel does not take"
+      },
+      {
+        "test": "unit/doc/worksheet.values.spec.js > Worksheet Values Splice Columns Remove defined names",
+        "why": "the defined name `single-A1`, which Excel does not take"
+      },
+      {
+        "test": "unit/doc/worksheet.values.spec.js > Worksheet Values Splice Columns Insert defined names",
+        "why": "the defined name `single-A1`, which Excel does not take"
+      },
+      {
+        "test": "unit/doc/worksheet.values.spec.js > Worksheet Values Splice Columns Replace defined names",
+        "why": "the defined name `single-A1`, which Excel does not take"
+      }
+    ],
+    "message": [
+      {
+        "test": "integration/workbook/workbook.spec.js > Workbook throw an error for wrong data type",
+        "why": "the words of the error"
+      },
+      {
+        "test": "integration/workbook-xlsx-reader.spec.js > WorkbookReader with a spreadsheet that has an XML parse error in a worksheet should reject the promise with the sax error",
+        "why": "the words of the error"
+      },
+      {
+        "test": "integration/worksheet.spec.js > Worksheet Values name is be not empty string when empty should thrown an error",
+        "why": "the words of the error"
+      },
+      {
+        "test": "integration/worksheet.spec.js > Worksheet Values name is be not empty string when isn't string should thrown an error",
+        "why": "the words of the error"
+      },
+      {
+        "test": "integration/worksheet.spec.js > Worksheet Values when worksheet name is `History` thrown an error",
+        "why": "the words of the error"
+      },
+      {
+        "test": "integration/worksheet.spec.js > Worksheet Values when the worksheet name contains illegal characters throws an error",
+        "why": "the words of the error"
+      },
+      {
+        "test": "integration/worksheet.spec.js > Worksheet Values when the worksheet name contains illegal characters throws an error",
+        "why": "the words of the error"
+      },
+      {
+        "test": "integration/worksheet.spec.js > Worksheet Values when worksheet name already exists throws an error",
+        "why": "the words of the error"
+      },
+      {
+        "test": "integration/worksheet.spec.js > Worksheet Values when worksheet name already exists throws an error",
+        "why": "the words of the error"
+      }
+    ],
+    "differs": [
+      {
+        "test": "integration/issues/issue-234-vertical-tab-char.spec.js > github issues issue 234 - Broken XLSX because of \"vertical tab\" ascii character in a cell",
+        "why": "the control character stays in the text; ExcelJS takes it out"
+      },
+      {
+        "test": "integration/issues/issue-991-csv-read-dates.spec.js > github issues issue 991 - differentiates between strings with leading numbers and dates when reading csv files",
+        "why": "a CSV date is read where `dateFormats` asks for one, as the day it says"
+      },
+      {
+        "test": "integration/workbook/images.spec.js > Workbook Images stores embedded image with hyperlinks",
+        "why": "a picture with a size is held by one corner; its `editAs` reads as that"
+      },
+      {
+        "test": "integration/workbook/workbook.spec.js > Workbook Serialise csv file",
+        "why": "a CSV date is read where `dateFormats` asks for one, as the day it says"
+      },
+      {
+        "test": "integration/workbook/workbook.spec.js > Workbook Serialise CSV file and its configuration",
+        "why": "a CSV date is read where `dateFormats` asks for one, as the day it says"
+      },
+      {
+        "test": "integration/workbook-xlsx-writer/workbook-xlsx-writer.spec.js > WorkbookWriter Serialise serializes row styles and columns properly",
+        "why": "a column given a style and the default width keeps the width"
+      },
+      {
+        "test": "integration/workbook-xlsx-writer/workbook-xlsx-writer.spec.js > WorkbookWriter Serialise rich text",
+        "why": "the colour `FF0000` is written as `FFFF0000`: Excel reads eight digits"
+      },
+      {
+        "test": "integration/workbook-xlsx-writer/workbook-xlsx-writer.spec.js > WorkbookWriter Serialise with conditional formatting that contains numFmt (#1814)",
+        "why": "the `numFmt` of a conditional format reads as its code, not `{ id, formatCode }`"
+      },
+      {
+        "test": "unit/doc/worksheet-table.spec.js > Worksheet Table removes header",
+        "why": "the rows of a table stay in place when its header row goes"
+      }
+    ],
+    "missing": [
+      {
+        "test": "unit/doc/worksheet-table.spec.js > Worksheet Table moves the table",
+        "why": "`ref` of a table that is there"
+      }
+    ],
+    "inner": [
+      {
+        "test": "unit/doc/worksheet.merge.spec.js > Worksheet Merge Cells preserves merges after row inserts",
+        "why": "`_cells` of a row"
+      }
+    ]
+  }
+}

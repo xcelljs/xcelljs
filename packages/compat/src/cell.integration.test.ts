@@ -141,7 +141,7 @@ describe('a cell’s model, through a file', () => {
       };
     }).toThrow(/VML drawing/);
     expect(cell.value).toBe(1);
-    expect(cell.font).toBeNull();
+    expect(cell.font).toBeUndefined();
   });
 
   it('will not take a link off one cell of a range', async () => {
@@ -182,8 +182,13 @@ describe('a cell’s model, through a file', () => {
     sheet.getCell('A1').note = { texts: [{ text: 'a', font: { bold: true } }] };
     const wb = await reread(first);
     const cell = wb.getWorksheet('S')!.getCell('A1');
-    // A box that says nothing about its insets reads as `NaN` there,
-    // as it does in ExcelJS; the model still says what the cell says.
+    expect(cell.model.comment!.note.margins!.inset![0]).toBe(0.13);
+    // One asked to be spaced its own way, which then does not say how,
+    // reads as `NaN`, as it does in ExcelJS, and is no change either.
+    cell.note = {
+      texts: [{ text: 'a', font: { bold: true } }],
+      margins: { insetmode: 'custom' },
+    };
     expect(cell.model.comment!.note.margins!.inset![0]).toBeNaN();
     const model = cell.model;
     cell.model = model;
@@ -192,5 +197,36 @@ describe('a cell’s model, through a file', () => {
         texts: [{ text: 'a', font: { bold: true } }],
       }),
     );
+  });
+});
+
+describe('an object that is no value of a cell', () => {
+  it('is saved as its JSON, as in ExcelJS', async () => {
+    // As ExcelJS 4.4.0 saved them (2027-01-02).
+    const wb = new Workbook();
+    const ws = wb.addWorksheet('S');
+    const given = (value: unknown) => value as never;
+    ws.getCell('A1').value = given({ num: 7 });
+    ws.addRow(given([1, { a: 1 }, [2]]));
+    expect(ws.getCell('A1').type).toBe(ValueType.String);
+    // ExcelJS gives the object back until the file is read again.
+    expect(ws.getCell('A1').value).toBe('{"num":7}');
+    const back = (await reread(wb)).getWorksheet('S')!;
+    expect(back.getCell('A1').value).toBe('{"num":7}');
+    expect(back.getRow(2).values).toEqual([undefined, 1, '{"a":1}', '[2]']);
+    expect(
+      new TextDecoder().decode(
+        await wb.csv.writeBuffer({ formatterOptions: { writeBOM: false } }),
+      ),
+    ).toBe('"{""num"":7}"\r\n1,"{""a"":1}",[2]\r\n');
+  });
+
+  it('leaves the cell as it was where it has no JSON', () => {
+    const cell = new Workbook().addWorksheet('S').getCell('A1');
+    cell.value = 'here';
+    expect(() => {
+      cell.value = { a: 1n } as never;
+    }).toThrow(/no JSON of its own/);
+    expect(cell.value).toBe('here');
   });
 });

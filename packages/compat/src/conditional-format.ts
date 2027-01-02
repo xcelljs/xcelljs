@@ -30,7 +30,8 @@ import {
  * takes as text. `gte` is the file's own and ExcelJS has neither.
  */
 export interface CfvoLike {
-  type: ThresholdInput['type'];
+  /** `autoMin` and `autoMax` are for the ends of a data bar alone. */
+  type: ThresholdInput['type'] | 'autoMin' | 'autoMax';
   value?: number | string;
   gte?: boolean;
 }
@@ -88,6 +89,10 @@ export interface CfRuleLike {
   negativeBarBorderColorSameAsPositive?: unknown;
   axisPosition?: unknown;
   direction?: unknown;
+  borderColor?: unknown;
+  negativeFillColor?: unknown;
+  negativeBorderColor?: unknown;
+  axisColor?: unknown;
   /** The name the file gave a rule's Excel 2010 half, as it reads back. */
   x14Id?: string | null | undefined;
 }
@@ -126,10 +131,23 @@ const RULE_KEYS: Record<string, readonly string[]> = {
   aboveAverage: ['aboveAverage', 'equal', 'stdDev'],
   colorScale: ['cfvo', 'color'],
   iconSet: ['iconSet', 'cfvo', 'showValue', 'reverse', 'custom', 'icons'],
-  // `x14Id` names the Excel 2010 copy of the rule that ExcelJS writes
-  // beside it; the core writes the 2007 one Excel reads, so the id names
-  // nothing here and asks for nothing.
-  dataBar: ['cfvo', 'color', 'showValue', 'x14Id'],
+  dataBar: [
+    'cfvo',
+    'color',
+    'showValue',
+    'gradient',
+    'minLength',
+    'maxLength',
+    'border',
+    'borderColor',
+    'negativeBarColorSameAsPositive',
+    'negativeFillColor',
+    'negativeBarBorderColorSameAsPositive',
+    'negativeBorderColor',
+    'axisPosition',
+    'axisColor',
+    'direction',
+  ],
   containsText: ['operator', 'text', 'formulae'],
   notContainsText: ['operator', 'text', 'formulae'],
   beginsWith: ['operator', 'text', 'formulae'],
@@ -170,31 +188,20 @@ const NEEDS_TEXT = [
   'endsWith',
 ];
 
-/** The core writes the icon set the file names, never a made-up one. */
-const ICON_SET_DEFAULTS: Record<string, unknown> = { custom: false };
-
 /**
- * What the core writes for a data bar anyway, so that saying it asks for
- * nothing. ExcelJS reads every one of these back out of a file it wrote
- * (4.4.0, 2026-11-27), and a copy must not be refused for saying what is
- * already true.
+ * A range of whole columns or rows (`A:C`, `1:3`) as the cells it holds,
+ * which is how every other range of a sheet is said; any other as it is.
  */
-const DATA_BAR_DEFAULTS: Record<string, unknown> = {
-  gradient: true,
-  minLength: 0,
-  maxLength: 100,
-  border: false,
-  negativeBarColorSameAsPositive: true,
-  negativeBarBorderColorSameAsPositive: true,
-  axisPosition: 'auto',
-  direction: 'leftToRight',
-};
+function cellsOf(range: string): string {
+  const columns = /^\$?([a-z]+):\$?([a-z]+)$/i.exec(range);
+  if (columns) return `${columns[1]}1:${columns[2]}${MAX_ROW}`;
+  const rows = /^\$?(\d+):\$?(\d+)$/.exec(range);
+  return rows ? `A${rows[1]}:${LAST_COLUMN}${rows[2]}` : range;
+}
 
-/** What each type takes that the core writes anyway, by type. */
-const DEFAULTS: Record<string, Record<string, unknown> | undefined> = {
-  dataBar: DATA_BAR_DEFAULTS,
-  iconSet: ICON_SET_DEFAULTS,
-};
+/** The last row and column of a sheet. */
+const MAX_ROW = 1_048_576;
+const LAST_COLUMN = 'XFD';
 
 /** The ranges of a `ref`, which ExcelJS writes as the file does: space-separated. */
 export function refRanges(ref: string): string[] {
@@ -202,7 +209,7 @@ export function refRanges(ref: string): string[] {
     throw new XcellError(
       `a conditional formatting needs a ref, not ${JSON.stringify(ref)}`,
     );
-  const ranges = ref.split(/\s+/).filter(Boolean);
+  const ranges = ref.split(/\s+/).filter(Boolean).map(cellsOf);
   if (ranges.length === 0)
     throw new XcellError('a conditional formatting needs a ref');
   return ranges;
@@ -278,11 +285,7 @@ export function saidConditionalFormatting(
     ref: told.ref,
     rules: told.rules.map((rule) => {
       // The plan is made first, so the type is one the sheet knows.
-      const carried = [
-        ...COMMON_KEYS,
-        ...RULE_KEYS[rule.type]!,
-        ...Object.keys(DEFAULTS[rule.type] ?? {}),
-      ];
+      const carried = [...COMMON_KEYS, ...RULE_KEYS[rule.type]!];
       const copy: CfRuleLike = { type: rule.type };
       const held = rule as unknown as Record<string, unknown>;
       for (const key of carried) {
@@ -382,7 +385,6 @@ function toCoreRule(rule: CfRuleLike, at: number): ConditionalFormat {
     rule as unknown as Record<string, unknown>,
     [...COMMON_KEYS, ...RULE_KEYS[type]!],
     'a conditional format',
-    DEFAULTS[type],
   );
   // A rule may paint nothing: Excel writes a `<cfRule>` with no `dxfId`
   // for one, and so does ExcelJS. Its condition still counts, and
@@ -467,12 +469,17 @@ function toCoreRule(rule: CfRuleLike, at: number): ConditionalFormat {
           thresholds?: [ThresholdInput, ThresholdInput];
         }),
         ...flag(rule, 'showValue'),
+        ...bar(rule),
       } as ConditionalFormat;
     case 'iconSet':
       return {
         ...common,
         type,
-        iconSet: rule['iconSet'] as never,
+        // ExcelJS's own name for the set it takes by default, which is no
+        // name of a file; Excel's is the same lights (4.4.0 README).
+        iconSet: (rule['iconSet'] === '3TrafficLights'
+          ? '3TrafficLights1'
+          : rule['iconSet']) as never,
         ...thresholds(rule),
         ...flag(rule, 'showValue'),
         ...flag(rule, 'reverse'),
@@ -486,6 +493,47 @@ function toCoreRule(rule: CfRuleLike, at: number): ConditionalFormat {
     default:
       return textRule(rule, type, common);
   }
+}
+
+/**
+ * What only Excel 2010 draws of a data bar. ExcelJS 4.4.0 writes that half
+ * for every bar but one saying `gradient: true`, with lengths of 0 and 100
+ * where Excel 2007's are 10 and 90 (`databar-ext-xform.js`); a bar saying
+ * more beside the gradient has it written here too, rather than lost.
+ */
+function bar(rule: CfRuleLike): object {
+  const held = rule as unknown as Record<string, unknown>;
+  const said = (key: string) => held[key] !== undefined && held[key] !== null;
+  if (
+    rule.gradient === true &&
+    !RULE_KEYS['dataBar']!.slice(4).some((key) => said(key))
+  )
+    return {};
+  const color = (key: string) =>
+    said(key)
+      ? fromCompatColor(held[key] as { argb?: string })
+      : { auto: true };
+  const given = (key: string) => (said(key) ? { [key]: held[key] } : {});
+  // ExcelJS leaves `true` out of the file, which Excel reads as `false`
+  // (16.118, 2027-01-02); it is written here. Saying neither is that
+  // `false`, in the color Excel picks.
+  return {
+    gradient: rule.gradient ?? true,
+    ...given('minLength'),
+    ...given('maxLength'),
+    ...(rule.border === true ? { border: color('borderColor') } : {}),
+    negativeColor:
+      rule.negativeBarColorSameAsPositive === true
+        ? 'same'
+        : color('negativeFillColor'),
+    ...(rule.negativeBarBorderColorSameAsPositive === false
+      ? { negativeBorder: color('negativeBorderColor') }
+      : {}),
+    axisColor: color('axisColor'),
+    // ExcelJS's word for it, and the file's.
+    ...(rule.axisPosition === 'auto' ? {} : given('axisPosition')),
+    ...given('direction'),
+  };
 }
 
 /** A text rule: ExcelJS's `operator` is the file's own rule type. */
@@ -581,7 +629,9 @@ function thresholds(
         ? {}
         : { value: cfvo.value }),
       ...(cfvo.gte === undefined ? {} : { gte: cfvo.gte }),
-    })),
+      // The core takes the two automatic ends for a data bar, and refuses
+      // them by name for anything else.
+    })) as ThresholdInput[],
   };
 }
 
@@ -799,7 +849,7 @@ function fromExtendedRule(rule: CfExtensionRule): CfRuleModel {
  */
 function extendedCfvo(rule: CfExtensionRule): CfvoLike[] {
   return rule.cfvo.map((one) => ({
-    type: (one.type ?? 'num') as ThresholdInput['type'],
+    type: (one.type ?? 'num') as CfvoLike['type'],
     ...(one.value === undefined ? {} : { value: thresholdValue(one.value) }),
     ...(one.gte === undefined ? {} : { gte: one.gte }),
   }));
@@ -1017,14 +1067,10 @@ function refuse(
   given: Record<string, unknown>,
   carried: readonly string[],
   what: string,
-  defaults?: Record<string, unknown>,
 ): void {
   for (const [key, value] of Object.entries(given)) {
     if (value === undefined || value === null) continue;
     if (carried.includes(key)) continue;
-    // Nothing given is nothing asked for, and so is asking for what the
-    // core writes anyway.
-    if (defaults && defaults[key] === value) continue;
     throw new XcellError(
       `@xcelljs/compat does not support \`${key}\` in ${what} yet; see https://xcelljs.github.io/xcelljs/migration`,
     );

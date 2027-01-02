@@ -33,9 +33,18 @@ export interface CompatFont {
   outline?: boolean;
 }
 
+const SEVEN_DIGITS = /^[0-9a-f]{7}$/i;
+
 export function toCoreColor(color: CompatColor): Color {
   const { argb, ...rest } = color;
-  return argb === undefined ? rest : { ...rest, rgb: argb };
+  if (argb === undefined) return rest;
+  // Seven digits, as ExcelJS's README has for a tab (`FFC0000`) and code
+  // copied from it. ExcelJS writes them as they stand, and Excel shows the
+  // last six (16.118 measured, 2027-01-02, on a font), so that is the colour.
+  return {
+    ...rest,
+    rgb: SEVEN_DIGITS.test(argb) ? `FF${argb.slice(1)}` : argb,
+  };
 }
 
 export function fromCoreColor(color: Color): CompatColor {

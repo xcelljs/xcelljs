@@ -172,6 +172,7 @@ describe('ws.model', () => {
             nativeRowOff: 0,
           },
           ext: { width: 10, height: 10 },
+          editAs: 'oneCell',
           hyperlinks: undefined,
         },
       },
@@ -288,8 +289,6 @@ describe('ws.model', () => {
     const model = ws.model;
     expect(Object.keys(model.dataValidations)).toEqual(['A1']);
     expect(model.dataValidations).toBe(model.dataValidations);
-    // The sheet's own answer is a fresh map each time, as ExcelJS's is.
-    expect(ws.dataValidations.model).not.toBe(model.dataValidations);
   });
 
   it('counts no row as reached on a sheet carrying a table', () => {
@@ -306,13 +305,5 @@ describe('ws.model', () => {
     const before = reached();
     void ws.model;
     expect(reached()).toBe(before);
-  });
-
-  it('refuses a whole sheet written at once', () => {
-    const ws = sheet();
-    const model = ws.model;
-    expect(() => {
-      ws.model = model;
-    }).toThrow(/cannot take a whole sheet’s model/);
   });
 });

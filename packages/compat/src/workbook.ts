@@ -4,7 +4,7 @@ import type { WriteOptions } from '@xcelljs/core';
 
 import type { CsvInput, CsvReadOptionsLike, CsvWriteOptionsLike } from './csv';
 import type { DefinedNameRanges } from './defined-names';
-import type { DeepReadonly } from './frozen';
+import type { CompatColor } from './font';
 import type { HeldImage, ImageLike, MediaModel } from './image';
 import type { ReaderInput } from './input';
 import type { WritableLike } from './outlet';
@@ -20,9 +20,11 @@ import { Cell } from './cell';
 import { csvBytes, csvFields, csvOf, readOptions, writeOptions } from './csv';
 import { DefinedNames } from './defined-names';
 import { readPath, writePath } from './files';
-import { deepFreeze, lazy } from './frozen';
+import { lazy } from './frozen';
 import { extensionOf, nameOfPart, planImage } from './image';
 import { bytesOf } from './input';
+import { Place, type Writable } from './live';
+import { asBuffer } from './node-buffer';
 import { Outlet } from './outlet';
 import { definePending } from './pending';
 import {
@@ -32,6 +34,11 @@ import {
   type TextProperty,
   initialProperties,
 } from './properties';
+import {
+  type XlsxReadOptionsLike,
+  bytesOfBase64,
+  readXlsxOptions,
+} from './read-options';
 import { applyProperties } from './sheet-properties';
 import { toCoreValue } from './value';
 import {
@@ -46,23 +53,31 @@ import { type ImageHolder, Worksheet } from './worksheet';
 
 /** What ExcelJS's `workbook.xlsx` offers that compat implements. */
 export interface Xlsx {
-  load(data: Uint8Array | ArrayBuffer): Promise<Workbook>;
+  /**
+   * Reads a file over this workbook. The text of one in base64 is taken
+   * with `{ base64: true }`. A file past `maxRows` or `maxCols` is refused
+   * while it is read, and the workbook stays as it was.
+   */
+  load(
+    data: Uint8Array | ArrayBuffer | string,
+    options?: XlsxReadOptionsLike,
+  ): Promise<Workbook>;
   /**
    * The same from a stream: a Node `Readable`, a web `ReadableStream`, or
    * anything else that hands the file over in chunks. It is read to its
    * end first, because a file's list of parts is there; a stream that
    * fails leaves the workbook as it was.
    */
-  read(input: ReaderInput): Promise<Workbook>;
+  read(input: ReaderInput, options?: XlsxReadOptionsLike): Promise<Workbook>;
   /**
    * The same from a file, by its path. It needs a file system, so in a
    * browser it is refused; {@link load} works there.
    */
-  readFile(filename: string): Promise<Workbook>;
+  readFile(filename: string, options?: XlsxReadOptionsLike): Promise<Workbook>;
   /**
-   * The bytes of the workbook. ExcelJS gives a Node `Buffer` here; compat
-   * gives the `Uint8Array` the core wrote, because it has no dependency on
-   * Node (apps/docs/migration.md).
+   * The bytes of the workbook: a `Buffer` in Node.js, as ExcelJS gives one,
+   * and the `Uint8Array` the core wrote where there is none. It is typed as
+   * what both are, so that the types need none of Node's.
    *
    * ExcelJS takes `Partial<XlsxWriteOptions>` here — `useStyles`,
    * `useSharedStrings`, `zip` and the rest — none of which compat
@@ -103,13 +118,26 @@ export interface Csv {
   /**
    * One sheet as the bytes of a CSV file: the first, or the one
    * `sheetName` or `sheetId` names, as ExcelJS writes one sheet too.
-   * ExcelJS gives a Node `Buffer`; compat gives a `Uint8Array`.
+   * A `Buffer` in Node.js and a `Uint8Array` elsewhere, as for
+   * {@link Xlsx.writeBuffer}.
    */
   writeBuffer(options?: CsvWriteOptionsLike): Promise<Uint8Array<ArrayBuffer>>;
   /** The same into a stream, as {@link Xlsx.write} writes to one. */
   write(stream: WritableLike, options?: CsvWriteOptionsLike): Promise<void>;
   /** The same into a file, as {@link Xlsx.writeFile} writes one. */
   writeFile(filename: string, options?: CsvWriteOptionsLike): Promise<void>;
+}
+
+/**
+ * The built-in format (`mm-dd-yy`) ExcelJS gives a date whose cell has none,
+ * with a time of day or without (4.4.0 measured, 2027-01-02). The core's own
+ * shows the time as well.
+ */
+export const DATE_FORMAT = 14;
+
+function withExcelJsDates(document: CoreWorkbook): CoreWorkbook {
+  document.dateTimeFormat = DATE_FORMAT;
+  return document;
 }
 
 /**
@@ -122,7 +150,7 @@ export interface Csv {
  * and the cache is dropped when a file is loaded over it.
  */
 export class Workbook {
-  private document = new CoreWorkbook();
+  private document = withExcelJsDates(new CoreWorkbook());
   /**
    * @internal What this workbook holds rows for, when it is a streaming
    * writer's or reader's buffer: a cell of such a sheet names it as its
@@ -495,14 +523,35 @@ export class Workbook {
   }
 
   readonly xlsx: Xlsx = {
-    load: (data: Uint8Array | ArrayBuffer): Promise<Workbook> =>
-      this.xlsx.read(data),
-    read: async (input: ReaderInput): Promise<Workbook> => {
+    load: async (
+      data: Uint8Array | ArrayBuffer | string,
+      options?: XlsxReadOptionsLike,
+    ): Promise<Workbook> => {
+      if (typeof data !== 'string') return this.xlsx.read(data, options);
+      if (!options?.base64)
+        throw new XcellError(
+          'a file is read from its bytes, and this is text; for base64 text say so with `{ base64: true }`, and for a path use `xlsx.readFile`',
+        );
+      const { base64: _read, ...rest } = options;
+      return this.xlsx.read(await bytesOfBase64(data), rest);
+    },
+    read: async (
+      input: ReaderInput,
+      options?: XlsxReadOptionsLike,
+    ): Promise<Workbook> => {
       this.notTheFile('reading a file');
+      const reading = readXlsxOptions(options);
       // Read it all before anything here changes: a file whose pictures
       // cannot be read leaves the workbook as it was, rather than half
       // one book and half the other.
-      const document = await CoreWorkbook.read(await bytesOf(input));
+      const bytes = await (reading.base64
+        ? bytesOfBase64(input)
+        : bytesOf(input));
+      const document = await CoreWorkbook.read(bytes, reading.core).catch(
+        (error: unknown) => {
+          throw reading.failure(error);
+        },
+      );
       // Before anything here changes, as the pictures are: a file read
       // this far is the one the workbook ends up holding.
       const themes = await readThemes(document);
@@ -510,8 +559,9 @@ export class Workbook {
       this.images = images;
       this.themes = themes.themes;
       this.themesFailed = themes.failed;
-      this.document = document;
+      this.document = withExcelJsDates(document);
       this.sheets = new Map();
+      this.orders = new Map(document.sheets.map(({ id }, at) => [id, at]));
       // What the file says is all it says: ExcelJS reads these over its
       // own constructor's values, so a file with no properties part has
       // no creator and no dates (measured 4.4.0, 2026-11-30).
@@ -528,7 +578,7 @@ export class Workbook {
       options?: WriteOptions,
     ): Promise<Uint8Array<ArrayBuffer>> => {
       this.notTheFile('writing the file');
-      return this.document.write(options);
+      return asBuffer(await this.document.write(options));
     },
     write: async (
       stream: WritableLike,
@@ -538,13 +588,17 @@ export class Workbook {
       const out = new Outlet(stream);
       await out.all(this.xlsx.writeBuffer(options));
     },
-    readFile: async (filename: string): Promise<Workbook> =>
+    readFile: async (
+      filename: string,
+      options?: XlsxReadOptionsLike,
+    ): Promise<Workbook> =>
       this.xlsx.read(
         await readPath(
           filename,
           '`xlsx.readFile`',
           'give the bytes to `xlsx.load`',
         ),
+        options,
       ),
     writeFile: (filename: string, options?: WriteOptions): Promise<void> =>
       writePath(
@@ -602,15 +656,17 @@ export class Workbook {
             : this.document.sheets[0];
       // ExcelJS writes nothing at all for a workbook with no sheets
       // (measured 4.4.0, 2026-11-27).
-      if (!sheet) return new Uint8Array();
+      if (!sheet) return asBuffer(new Uint8Array());
       // Not `sheet.toCsv()`: the rows ExcelJS writes are not the ones the
       // sheet stores — see `csvRows`.
       const held = this.wrap(sheet);
-      return csvOf(
-        sheet,
-        writing,
-        // Not `getCell`, which counts the row as reached.
-        (row, col) => new Cell(sheet.cell(row, col), held).value,
+      return asBuffer(
+        csvOf(
+          sheet,
+          writing,
+          // Not `getCell`, which counts the row as reached.
+          (row, col) => new Cell(sheet.cell(row, col), held).value,
+        ),
       );
     },
     write: async (
@@ -654,11 +710,54 @@ export class Workbook {
     return {
       book: this,
       removeSheet: (sheet) => this.removeSheet(sheet),
+      orderNo: (sheet) => this.orderNo(sheet),
+      setOrderNo: (sheet, to) => this.setOrderNo(sheet, to),
       imageBytes: (id) => images.bytes(id),
       noteImagePart: (part, id) => images.noteImagePart(part, id),
       imagePart: (part) => images.imagePart(part),
       partOfImage: (id) => images.partOfImage(id),
+      scratch: () => new Workbook(),
     };
+  }
+
+  /** What each sheet is ordered by, by its id (`ws.orderNo`). */
+  private orders = new Map<number, number>();
+
+  private orderNo(sheet: CoreWorksheet): number {
+    let held = this.orders.get(sheet.id);
+    if (held === undefined) {
+      held = Math.max(0, ...this.orders.values()) + 1;
+      this.orders.set(sheet.id, held);
+    }
+    return held;
+  }
+
+  /**
+   * Puts a sheet where its new number has it among the others. A sheet
+   * that says its tab is picked keeps the window on it, as in Excel;
+   * otherwise `wb.views` names a place and not a sheet, as in ExcelJS.
+   */
+  private setOrderNo(sheet: CoreWorksheet, to: number): void {
+    if (typeof to !== 'number' || Number.isNaN(to))
+      throw new XcellError(
+        `a sheet's \`orderNo\` must be a number, not ${String(to)}`,
+      );
+    const order = (held: CoreWorksheet) =>
+      held === sheet ? to : this.orderNo(held);
+    // Ids are given in the order the sheets were added.
+    const wanted = [...this.document.sheets]
+      .sort((a, b) => a.id - b.id)
+      .sort((a, b) => order(a) - order(b));
+    const { views } = this.document;
+    for (const [at, held] of wanted.entries())
+      if (this.document.sheets[at] !== held)
+        this.document.moveSheet(held.name, at);
+    this.orders.set(sheet.id, to);
+    if (
+      views.length > 0 &&
+      !wanted.some((held) => held.views.some((view) => view.selected))
+    )
+      this.document.views = views;
   }
 
   private wrap(core: CoreWorksheet): Worksheet {
@@ -676,11 +775,9 @@ export class Workbook {
    * says, and nothing at all (`undefined`) where the file names no window
    * — which is what ExcelJS answers there too (measured 4.4.0, 2026-12-01).
    *
-   * The array is frozen, as a sheet's views are: `wb.views.push(…)`
-   * reaches the file in ExcelJS, and here it would only grow a copy
-   * nobody reads.
+   * Changing the array, or a window in it, changes the workbook.
    */
-  get views(): readonly DeepReadonly<BookViewLike>[] | undefined {
+  get views(): Writable<BookViewLike>[] | undefined {
     // What the core says wins, as it does for the properties: the array
     // handed over is only given back while the core still says what it
     // said then, so a window changed through `wb.xcelljs` is not hidden
@@ -691,14 +788,21 @@ export class Workbook {
       : core.length === 0
         ? undefined
         : core.map(fromCoreBookView);
-    return held === undefined
-      ? undefined
-      : (deepFreeze(
-          held.map((view) => ({ ...view })),
-        ) as DeepReadonly<BookViewLike>[]);
+    return held && this.windows.give(() => held);
   }
 
+  private readonly windows = new Place<Writable<BookViewLike>[]>({
+    mark: () => JSON.stringify(this.document.views),
+    write: (changed) => this.putViews(changed),
+    name: () => 'the views of the workbook',
+  });
+
   set views(views: readonly BookViewLike[]) {
+    this.putViews(views);
+    this.windows.assigned(views);
+  }
+
+  private putViews(views: readonly BookViewLike[]): void {
     const held = this.document.views;
     // Read it all before anything changes, every window only once: a
     // window the core turns down leaves the workbook opening as it did,
@@ -723,8 +827,8 @@ export class Workbook {
    */
   addWorksheet(name?: string, options?: SheetOptions): Worksheet {
     this.notTheFile('adding a sheet');
-    const { pageSetup, headerFooter, views, properties, ...rest } =
-      options ?? {};
+    const { pageSetup, headerFooter, views, properties, state, ...rest } =
+      sheetOptions(options);
     const others = Object.keys(rest);
     if (others.length > 0)
       throw new XcellError(
@@ -732,6 +836,8 @@ export class Workbook {
       );
     const next = Math.max(0, ...this.document.sheets.map((s) => s.id)) + 1;
     const sheet = this.wrap(this.document.addSheet(name ?? `sheet${next}`));
+    this.orderNo(sheet.core);
+    sheet.unsaidViews = JSON.stringify(sheet.core.views);
     // Both or neither: a page setup the core turns down leaves the new
     // sheet printing as a new sheet does. The sheet itself stays, since
     // the core cannot remove one yet — ExcelJS keeps it too.
@@ -741,6 +847,7 @@ export class Workbook {
       if (views !== undefined) sheet.views = views;
       if (properties !== undefined)
         applyProperties(sheet.properties, properties);
+      if (state !== undefined) sheet.state = state;
     } catch (error) {
       sheet.pageSetup = undefined;
       sheet.headerFooter = undefined;
@@ -819,6 +926,7 @@ export class Workbook {
     if (!held) return;
     this.document.removeSheet(held.name);
     this.sheets.delete(held.id);
+    this.orders.delete(held.id);
   }
 }
 
@@ -837,11 +945,27 @@ function fitted(pageSetup: PageSetupLike): PageSetupLike {
 }
 
 /** The `addWorksheet` options compat carries. */
+/**
+ * The options as they are, or what ExcelJS's first versions took in their
+ * place: the colour of the tab, as an object or as its `argb`. ExcelJS still
+ * takes it, and says it is deprecated (4.4.0 `lib/doc/workbook.js`).
+ */
+function sheetOptions(options: SheetOptions | undefined): SheetOptions {
+  const given: unknown = options;
+  if (typeof given === 'string' && given !== '')
+    return { properties: { tabColor: { argb: given } } };
+  const colour = (given || {}) as CompatColor;
+  return colour.argb || colour.theme || colour.indexed
+    ? { properties: { tabColor: colour } }
+    : ((given || {}) as SheetOptions);
+}
+
 export interface SheetOptions {
   pageSetup?: PageSetupLike;
   headerFooter?: HeaderFooterLike;
   views?: ViewLike[];
   properties?: SheetPropertiesLike;
+  state?: 'visible' | 'hidden' | 'veryHidden';
 }
 
 /**
@@ -1082,7 +1206,7 @@ function mediaOf(held: HeldImage, id: number): MediaModel {
   const entry: Record<string, unknown> = {};
   const bytes = (): void => {
     if (data === undefined) return;
-    lazy(entry, 'buffer', () => (copy ??= new Uint8Array(data)));
+    lazy(entry, 'buffer', () => (copy ??= asBuffer(new Uint8Array(data))));
   };
   if (held.part === undefined) {
     bytes();

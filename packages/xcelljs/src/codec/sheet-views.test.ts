@@ -7,6 +7,7 @@ import {
   frozenOf,
   frozenViews,
   readSheetViews,
+  unpickedViews,
   writeSheetViews,
 } from './sheet-views';
 
@@ -16,6 +17,31 @@ const write = (
   markup: string | undefined,
   views: Parameters<typeof writeSheetViews>[2],
 ) => writeSheetViews(markup, ns, views);
+
+describe('unpickedViews', () => {
+  it('takes the tab out of the picked ones, in every view, and nothing else', () => {
+    expect(
+      unpickedViews(
+        '<sheetViews><sheetView tabSelected="1" zoomScale="80" workbookViewId="0"><pane ySplit="1" state="frozen"/></sheetView>' +
+          '<sheetView tabSelected="true" workbookViewId="1"/><extLst/></sheetViews>',
+        ns,
+      ),
+    ).toBe(
+      '<sheetViews><sheetView zoomScale="80" workbookViewId="0"><pane ySplit="1" state="frozen"/></sheetView>' +
+        '<sheetView workbookViewId="1"/><extLst/></sheetViews>',
+    );
+  });
+
+  it('has nothing to do where no tab is picked', () => {
+    expect(unpickedViews(undefined, ns)).toBeUndefined();
+    expect(
+      unpickedViews(
+        '<sheetViews><sheetView tabSelected="0" workbookViewId="0"/><sheetView workbookViewId="1"/></sheetViews>',
+        ns,
+      ),
+    ).toBeUndefined();
+  });
+});
 
 const PLAIN = '<sheetViews><sheetView workbookViewId="0"/></sheetViews>';
 const x = new Spelling('x', false, 'r');

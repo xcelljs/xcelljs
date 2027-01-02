@@ -242,6 +242,76 @@ describe('workbook part', () => {
   });
 });
 
+describe('showing and hiding sheets', () => {
+  const sheets =
+    '<sheets><sheet name="A" sheetId="1" r:id="rId1"/>' +
+    '<sheet name="B" sheetId="2" state="hidden" r:id="rId2"/>' +
+    '<sheet name="C" sheetId="3" state="visible" r:id="rId3"/></sheets>';
+  const book = (views: string) =>
+    WorkbookPart.parse(`${root}${views}${sheets}</workbook>`);
+
+  it('says it on the tag a new name is on, in one edit', () => {
+    const wb = book('<bookViews><workbookView activeTab="2"/></bookViews>');
+    wb.renameSheet(0, 'First');
+    wb.sheets[0]!.state = 'veryHidden';
+    wb.sheets[1]!.state = 'visible';
+    expect(wb.isModified).toBe(true);
+    expect(wb.serialize()).toBe(
+      `${root}<bookViews><workbookView activeTab="2"/></bookViews>` +
+        '<sheets><sheet name="First" sheetId="1" r:id="rId1" state="veryHidden"/>' +
+        '<sheet name="B" sheetId="2" r:id="rId2"/>' +
+        '<sheet name="C" sheetId="3" state="visible" r:id="rId3"/></sheets></workbook>',
+    );
+  });
+
+  it('changes nothing where a sheet is hidden and shown again', () => {
+    const wb = book('<bookViews><workbookView/></bookViews>');
+    wb.sheets[0]!.state = 'hidden';
+    wb.sheets[0]!.state = 'visible';
+    expect(wb.isModified).toBe(false);
+    expect(wb.serialize()).toBeUndefined();
+  });
+
+  it('picks the nearest tab shown in a window picking a hidden one', () => {
+    const wb = book(
+      '<bookViews><workbookView xWindow="5"/><workbookView activeTab="2"/></bookViews>',
+    );
+    wb.sheets[0]!.state = 'hidden';
+    expect(wb.serialize()).toContain(
+      '<bookViews><workbookView xWindow="5" activeTab="2"/><workbookView activeTab="2"/></bookViews>',
+    );
+    // What the workbook was told stays as it was told.
+    expect(wb.views.map((view) => view.activeTab)).toEqual([undefined, 2]);
+  });
+
+  it('gives a workbook naming no window one that picks a tab shown', () => {
+    const wb = book('');
+    wb.sheets[0]!.state = 'hidden';
+    expect(wb.serialize()).toContain(
+      '<bookViews><workbookView activeTab="2"/></bookViews><sheets>',
+    );
+  });
+
+  it('still refuses a window picking a tab that is not there', () => {
+    const wb = book('<bookViews><workbookView/></bookViews>');
+    wb.sheets[0]!.state = 'hidden';
+    wb.setViews([{ activeTab: 9 }]);
+    expect(() => wb.serialize()).toThrow(/picks tab 9/);
+  });
+
+  it('wants a sheet shown, unless the file came without one', () => {
+    const wb = book('');
+    wb.sheets[0]!.state = 'hidden';
+    expect(() => wb.checkShown()).not.toThrow();
+    wb.sheets[2]!.state = 'hidden';
+    expect(() => wb.checkShown()).toThrow(/a sheet that is not hidden/);
+    const came = WorkbookPart.parse(
+      `${root}<sheets><sheet name="A" r:id="rId1" state="hidden"/></sheets></workbook>`,
+    );
+    expect(() => came.checkShown()).not.toThrow();
+  });
+});
+
 describe('taking a sheet out of the part', () => {
   it('leaves a window where it was when no sheet is shown', () => {
     // The document never lets the last shown sheet go; the part alone
@@ -255,6 +325,19 @@ describe('taking a sheet out of the part', () => {
     wb.removeSheet(0);
     expect(wb.views.map((view) => view.activeTab)).toEqual([1]);
     expect(wb.sheets.map((sheet) => sheet.name)).toEqual(['B', 'C']);
+  });
+});
+
+describe('moving a sheet in the part', () => {
+  it('leaves a window at a place no sheet has', () => {
+    const wb = WorkbookPart.parse(
+      `${root}<sheets><sheet name="A" r:id="rId1"/><sheet name="B" r:id="rId2"/></sheets>` +
+        '<bookViews><workbookView activeTab="7" firstSheet="1"/></bookViews></workbook>',
+    );
+    wb.moveSheet(1, 0);
+    expect(wb.views.map((view) => [view.activeTab, view.firstSheet])).toEqual([
+      [7, 0],
+    ]);
   });
 });
 

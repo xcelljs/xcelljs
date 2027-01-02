@@ -41,11 +41,13 @@ pnpm test
 pnpm format
 pnpm docs:dev      # documentation site and demo at http://localhost:7175/xcelljs/ (demo: /demo, /ko/demo)
 pnpm docs:preview  # build and check it, then serve it at http://localhost:7176/xcelljs/
+pnpm exceljs:suite # ExcelJS's own tests against compat (after pnpm build); `known-failures.json` lists what fails, and the docs say how many pass
 pnpm smoke:packages # pack the built packages, install them outside the workspace and use them
 pnpm --filter @xcelljs/bench stream    # streaming benchmark (after pnpm build)
 pnpm --filter @xcelljs/bench csv       # CSV streaming benchmark (after pnpm build)
 pnpm --filter @xcelljs/bench compare   # xcelljs vs exceljs, streaming (after pnpm build)
 pnpm --filter @xcelljs/bench styled    # xcelljs vs exceljs, small files with many styles
+pnpm --filter @xcelljs/bench files <folder>  # edit every workbook of a folder, validate and count what was lost; `--library exceljs` to compare
 pnpm --filter @xcelljs/bench size      # xcelljs vs exceljs, bundled for a browser
 ```
 
@@ -61,6 +63,7 @@ apps/bench         benchmarks (private; exceljs is a devDependency here only, fo
 README.ko.md       mirrors README.md: change both
 scripts/           release, version and packaging scripts
 fixtures/          test workbooks + manifest.json; values/ holds the openpyxl value oracle (scripts/fixtures/dump_values.py)
+scripts/exceljs-suite/  runs ExcelJS's own tests, fetched and not kept here, with packages of its own outside the workspace
 scripts/fixtures/  fixture generator (python3, needs openpyxl and XlsxWriter)
 .github/           workflows, issue forms and the pull request template (CONTRIBUTING.md, SECURITY.md and CODE_OF_CONDUCT.md are at the root)
 .agents/skills/    agent skills (canonical; `.claude/skills` is a symlink to it)

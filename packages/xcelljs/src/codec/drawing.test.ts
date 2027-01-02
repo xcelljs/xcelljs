@@ -653,10 +653,31 @@ describe('adding pictures', () => {
     expect(drawing.relationshipChanges().added).toEqual([]);
     expect(drawing.drawingElement()).toBeUndefined();
     // Default namespaces and other prefixes are used as bound.
+    // So is one that is empty, and one written as a single tag, which is what
+    // Google Sheets gives every sheet.
+    for (const end of ['></wsDr>', '/>', ' />\n']) {
+      const open = new SheetDrawing(
+        ELEMENT,
+        NS,
+        [source(`<wsDr xmlns="${XDR}" xmlns:d="${A}" xmlns:q="${R}"${end}`)],
+        sheetIds(),
+      );
+      open.add(
+        PNG,
+        { kind: 'oneCell', from: at, cx: 1, cy: 1 },
+        undefined,
+        undefined,
+        context(),
+      );
+      const { text: made } = open.partChanges().drawing!;
+      assertNamespacesBound(made);
+      expect(made).toContain('<oneCellAnchor><from><col>1</col>');
+      expect(made).toContain('<d:blip q:embed="rId2"/>');
+    }
     const other = new SheetDrawing(
       ELEMENT,
       NS,
-      [source(`<wsDr xmlns="${XDR}" xmlns:d="${A}" xmlns:q="${R}"/>`)],
+      [source(`<other xmlns="${XDR}"/>`)],
       sheetIds(),
     );
     expect(() =>
@@ -668,25 +689,6 @@ describe('adding pictures', () => {
         context(),
       ),
     ).toThrow(/drawing is missing or cannot be read/);
-    const open = new SheetDrawing(
-      ELEMENT,
-      NS,
-      [source(`<wsDr xmlns="${XDR}" xmlns:d="${A}" xmlns:q="${R}"></wsDr>`)],
-      sheetIds(),
-    );
-    open.add(
-      PNG,
-      { kind: 'oneCell', from: at, cx: 1, cy: 1 },
-      undefined,
-      undefined,
-      context(),
-    );
-    expect(open.partChanges().drawing!.text).toContain(
-      '<oneCellAnchor><from><col>1</col>',
-    );
-    expect(open.partChanges().drawing!.text).toContain(
-      '<d:blip q:embed="rId2"/>',
-    );
   });
 
   it('declares DrawingML under a free name, or uses it as the default', () => {

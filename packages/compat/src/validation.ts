@@ -28,8 +28,11 @@ export interface CompatDataValidation {
   promptTitle?: string;
   prompt?: string;
   showErrorMessage?: boolean;
-  /** ExcelJS also writes `'error'`, which the file has no room for. */
-  errorStyle?: 'stop' | 'warning' | 'information' | 'error';
+  /**
+   * `stop`, `warning` or `information`. ExcelJS says `string`, and writes
+   * `'error'` too, which the file has no room for.
+   */
+  errorStyle?: string;
   errorTitle?: string;
   error?: string;
 }
@@ -100,7 +103,10 @@ export function toCoreValidation(rule: CompatDataValidation): DataValidation {
     ...(rule.errorStyle === undefined
       ? {}
       : {
-          errorStyle: rule.errorStyle === 'error' ? 'stop' : rule.errorStyle,
+          // The core refuses what is none of them.
+          errorStyle: (rule.errorStyle === 'error'
+            ? 'stop'
+            : rule.errorStyle) as 'stop',
         }),
     ...(rule.promptTitle === undefined
       ? {}

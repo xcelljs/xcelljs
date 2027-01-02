@@ -122,24 +122,77 @@ describe('adding a table', () => {
     expect(ws.getTables()).toHaveLength(1);
   });
 
-  it('refuses a table with no data rows, and leaves the sheet alone', () => {
+  it('keeps one empty row in a table with no data, as Excel does', async () => {
     // ExcelJS writes `ref="A1:B1"` — a table of a header row and nothing
-    // else (measured 4.4.0, 2026-11-27). Excel keeps at least one data
-    // row in a table, and so does the core.
+    // else — and `ref="A2:B1"` with no header row (measured 4.4.0,
+    // 2026-11-27). Excel opens neither; deleting every row of a table
+    // there leaves one empty (16.118, measured 2027-01-02).
+    for (const [more, ref, empty] of [
+      [{}, 'A1:B2', 2],
+      [{ totalsRow: true }, 'A1:B3', 2],
+      [{ ref: 'A2', headerRow: false }, 'A2:B2', 2],
+    ] as const) {
+      const wb = new Workbook();
+      const ws = wb.addWorksheet('S');
+      const table = ws.addTable(plain({ rows: [], ...more }));
+      expect(table.height).toBe(0);
+      expect(table.tableRef).toBe(ref);
+      expect(ws.getCell(empty, 1).value).toBeNull();
+      const back = new Workbook();
+      await back.xlsx.load(await wb.xlsx.writeBuffer());
+      // And read from a file, such a row is no row of data either.
+      expect(back.getWorksheet('S')!.getTable('T')!.height).toBe(0);
+    }
+  });
+
+  it('puts the first row added to an empty table in its empty row', async () => {
+    const wb = new Workbook();
+    wb.addWorksheet('S').addTable(
+      plain({
+        rows: [],
+        totalsRow: true,
+        columns: [{ name: 'a' }, { name: 'b', totalsRowFunction: 'sum' }],
+      }),
+    );
+    const back = new Workbook();
+    await back.xlsx.load(await wb.xlsx.writeBuffer());
+    for (const book of [wb, back]) {
+      const ws = book.getWorksheet('S')!;
+      const table = ws.getTable('T')!;
+      table.addColumn({ name: 'c' }, []);
+      table.commit();
+      expect(table.height).toBe(0);
+      table.addRow([1, 2, 3]);
+      table.addRow([4, 5, 6]);
+      expect(table.height).toBe(2);
+      table.commit();
+      expect(table.tableRef).toBe('A1:C4');
+      expect(ws.getCell('B2').value).toBe(2);
+      expect(ws.getCell('C3').value).toBe(6);
+      expect(ws.getCell('B4').formula).toBe('SUBTOTAL(109,T[b])');
+    }
+  });
+
+  it('tells an empty row that was given from a table with none', () => {
+    const ws = new Workbook().addWorksheet('S');
+    const table = ws.addTable(plain({ rows: [[null, null]] }));
+    expect(table.height).toBe(1);
+    table.addRow([1, 2]);
+    table.commit();
+    expect(table.tableRef).toBe('A1:B3');
+    // A cell written into the empty row makes a row of it.
+    const other = ws.addTable(plain({ name: 'U', ref: 'D1', rows: [] }));
+    ws.getCell('D2').value = 'x';
+    expect(other.height).toBe(1);
+  });
+
+  it('puts no empty table where its empty row would take something in', () => {
     const ws = new Workbook().addWorksheet('S');
     ws.getCell('A1').value = 'keep';
+    ws.getCell('B2').value = 'below';
     expect(() => ws.addTable(plain({ rows: [] }))).toThrow(
-      /does not support a table with no rows of data/,
+      /cannot place table "T" with no rows of data: .* B2 is not empty/,
     );
-    expect(ws.getCell('A1').value).toBe('keep');
-    expect(ws.getTables()).toHaveLength(0);
-    // With no header row and no totals row either there is no row at all,
-    // and the range runs backwards: ExcelJS wrote `ref="A2:B1"`, which
-    // Excel cannot open, and the core would read it the other way round
-    // and take in the row above (measured 4.4.0, 2026-11-27).
-    expect(() =>
-      ws.addTable(plain({ ref: 'A2', headerRow: false, rows: [] })),
-    ).toThrow(/does not support a table with no rows of data/);
     expect(ws.getCell('A1').value).toBe('keep');
     expect(ws.getTables()).toHaveLength(0);
   });
@@ -385,14 +438,14 @@ describe('a table on a sheet', () => {
     expect(() => table.name).toThrow(/no longer holds a table/);
   });
 
-  it('keeps a table whose own totals row refers to it', () => {
-    // The core turns the removal down while a formula names the table, and
-    // the `SUBTOTAL(109,T[b])` the table itself wrote is one. ExcelJS just
-    // drops the table and leaves that formula pointing nowhere, which
-    // Excel reads as `#REF!`.
+  it('leaves the totals adding up the same cells when the table goes', () => {
+    // ExcelJS just drops the table and leaves `SUBTOTAL(109,T[b])`
+    // pointing nowhere, which Excel reads as `#REF!`. This is what
+    // Excel's own Convert to Range writes (16.118, 2027-01-02).
     const ws = made().getWorksheet('S')!;
-    expect(() => ws.removeTable('T')).toThrow(/refers to it/);
-    expect(ws.getTables()).toHaveLength(1);
+    ws.removeTable('T');
+    expect(ws.getTables()).toHaveLength(0);
+    expect(ws.getCell('C5').formula).toBe('SUBTOTAL(109,S!$C$3:$C$4)');
   });
 
   /** A table with nothing to the right of it, which columns need. */
@@ -729,8 +782,8 @@ describe('a table on a sheet', () => {
     const was = await wholeOf(wb);
     const table = ws.getTable('T')!;
     table.addColumn({ name: 'Last' }, [7, 7]);
-    table.removeRows(0, 2);
-    expect(() => table.commit()).toThrow(/no rows of data/);
+    table.addRow([1, 2, 3, 4, 5]);
+    expect(() => table.commit()).toThrow(/5 values/);
     expect(await wholeOf(wb)).toBe(was);
   });
 
@@ -792,12 +845,12 @@ describe('a table on a sheet', () => {
     const was = await wholeOf(wb);
     const table = ws.getTable('T')!;
     table.addColumn({ name: 'Mid' }, [9, 8], 1);
-    table.removeRows(0, 2);
-    // Excel keeps a data row in every table, and the core turns down one
-    // without — said after the columns have gone in, so they come back.
-    expect(() => table.commit()).toThrow(/no rows of data/);
+    table.addRow([1, 2, 3, 4, 5]);
+    // Said after the columns have gone in, so they come back.
+    expect(() => table.commit()).toThrow(/5 values/);
     expect(await wholeOf(wb)).toBe(was);
-    // The change still waits: putting a row back lets both go in.
+    // The change still waits: taking the row back lets both go in.
+    table.removeRows(0, 3);
     table.addRow([1, 9, 2, 3]);
     table.commit();
     expect(rowsOf(ws, 4)[1]).toEqual([1, 9, 2, 3]);
@@ -878,25 +931,88 @@ describe('a table on a sheet', () => {
     expect(() => table.addColumn({ name: 'First' }, [], 0)).toThrow(
       /cannot put a column before the first one of table "T"/,
     );
-    for (const held of [
-      'totalsRowLabel',
-      'totalsRowFunction',
-      'totalsRowFormula',
-      'totalsRowResult',
-      'style',
-    ])
-      expect(() => loose({ name: 'Mid', [held]: 'x' })).toThrow(
-        new RegExp(`cannot give a column added to a table its \`${held}\``),
-      );
+    // What a column says is checked as `addTable` checks it.
+    expect(() => loose({ name: 'Mid', width: 3 })).toThrow(
+      /`width` in a table column/,
+    );
+    expect(() => loose({ name: 'Mid', style: { colour: 1 } })).toThrow(
+      /`colour` in a table column's style/,
+    );
     expect(() => table.addColumn({ name: 'q2' }, [], 1)).toThrow(
       /already has a column called "q2"/,
     );
     expect(() => table.addColumn({ name: 'Mid' }, 'ab' as never, 1)).toThrow(
       /a table column needs an array of values/,
     );
-    expect(() => table.addColumn({ name: 'Mid' }, [], 4)).toThrow(
-      /index must be a whole number from 0 to 3, not 4/,
+    expect(() => table.addColumn({ name: 'Mid' }, [], -1)).toThrow(
+      /index must be a whole number from 0 to 3, not -1/,
     );
+  });
+
+  it('gives a column going in all that `addTable` gives one', async () => {
+    const bold = { font: { bold: true } } as const;
+    const wb = new Workbook();
+    const ws = wb.addWorksheet('S');
+    ws.addTable(plain({ totalsRow: true }));
+    const table = ws.getTable('T')!;
+    table.addColumn(
+      {
+        name: 'c',
+        totalsRowFunction: 'custom',
+        totalsRowFormula: 'ROW()',
+        totalsRowResult: 4,
+        filterButton: true,
+        style: bold,
+      },
+      [5],
+      // Past the last column is at the end, as in ExcelJS.
+      9,
+    );
+    table.addColumn({ name: 'd', totalsRowFunction: 'max' }, [7, 8]);
+    table.commit();
+    expect(table.tableRef).toBe('A1:D4');
+    expect(ws.getCell('C4').value).toEqual({ formula: 'ROW()', result: 4 });
+    expect(ws.getCell('D4').formula).toBe('SUBTOTAL(104,T[d])');
+    // The cells the values reach, the header and the total, as `addTable`.
+    expect(
+      ['C1', 'C2', 'C3', 'C4', 'D1'].map(
+        (cell) => ws.getCell(cell).font?.bold ?? false,
+      ),
+    ).toEqual([true, true, false, true, false]);
+    const back = new Workbook();
+    await back.xlsx.load(await wb.xlsx.writeBuffer());
+    const read = back.getWorksheet('S')!.getTable('T')!.model.columns;
+    expect(read.map((column) => column.filterButton)).toEqual([
+      false,
+      false,
+      true,
+      false,
+    ]);
+    expect(read[2]).toMatchObject({
+      totalsRowFunction: 'custom',
+      totalsRowFormula: 'ROW()',
+    });
+  });
+
+  it('keeps what a column going in totals for a row not shown yet', () => {
+    const ws = new Workbook().addWorksheet('S');
+    ws.addTable(plain({ headerRow: false }));
+    const table = ws.getTable('T')!;
+    table.addColumn(
+      {
+        name: 'c',
+        totalsRowFunction: 'sum',
+        totalsRowResult: 11,
+        // There is no header row to draw it in.
+        filterButton: true,
+      },
+      [5, 6],
+    );
+    table.commit();
+    expect(ws.getCell('C3').value).toBeNull();
+    table.totalsRow = true;
+    table.commit();
+    expect(ws.getCell('C3').formula).toBe('SUBTOTAL(109,T[c])');
   });
 
   it('says what a column coming out cannot be', () => {
@@ -1956,8 +2072,8 @@ describe('a table on a sheet', () => {
     const was = await wholeOf(wb);
     const table = ws.getTable('T')!;
     table.addColumn({ name: 'Mid' }, [7, 7], 1);
-    table.removeRows(0, 2);
-    expect(() => table.commit()).toThrow(/no rows of data/);
+    table.addRow([1, 2, 3, 4, 5]);
+    expect(() => table.commit()).toThrow(/5 values/);
     // The core spreads a shared group as it moves a column, and taking
     // the column back out does not gather it again — so nothing moves
     // until the rows have been settled as well.
@@ -2724,6 +2840,69 @@ describe('a table on a sheet', () => {
   });
 });
 
+describe('a totals row that goes as a column does', () => {
+  it('says to commit the one before the other, and that works', () => {
+    const ws = new Workbook().addWorksheet('S');
+    const table = ws.addTable({
+      name: 'T',
+      ref: 'A1',
+      totalsRow: true,
+      columns: [{ name: 'a' }, { name: 'b', totalsRowFunction: 'sum' }],
+      rows: [[1, 2]],
+    });
+    table.totalsRow = false;
+    table.removeColumns(0, 1);
+    // Not that the sum would come to stand first: no row is left for it.
+    expect(() => table.commit()).toThrow(
+      /cannot hide the totals row of table "T" while .* commit it on its own, then the rest/u,
+    );
+    expect(ws.getCell('B3').value).toMatchObject({
+      formula: 'SUBTOTAL(109,T[b])',
+    });
+
+    const again = new Workbook().addWorksheet('S');
+    const other = again.addTable({
+      name: 'T',
+      ref: 'A1',
+      totalsRow: true,
+      columns: [{ name: 'a' }, { name: 'b', totalsRowFunction: 'sum' }],
+      rows: [[1, 2]],
+    });
+    other.totalsRow = false;
+    other.commit();
+    other.removeColumns(0, 1);
+    other.commit();
+    expect(other.model.tableRef).toBe('A1:A2');
+    expect(again.getCell('A1').value).toBe('b');
+  });
+});
+
+describe('what the types of ExcelJS declare on a table', () => {
+  it('reads as `undefined`, and turns an assignment down', () => {
+    const ws = new Workbook().addWorksheet('S');
+    const table = ws.addTable({
+      name: 'T',
+      ref: 'A1',
+      columns: [{ name: 'a' }],
+      rows: [[1]],
+    });
+    for (const [name, instead] of [
+      ['rows', /cannot change `rows` on a table.*`addRow`/u],
+      ['columns', /cannot change `columns` on a table.*`addColumn`/u],
+      ['style', /cannot change `style` on a table.*`theme`/u],
+    ] as const) {
+      expect(Reflect.get(table, name)).toBeUndefined();
+      expect(() => Reflect.set(table, name, [])).toThrow(instead);
+    }
+    // And what changes them goes on working.
+    table.theme = 'TableStyleLight1';
+    table.addRow([2]);
+    table.commit();
+    expect(table.model.style.theme).toBe('TableStyleLight1');
+    expect(ws.getCell('A3').value).toBe(2);
+  });
+});
+
 describe("a table column's totals row", () => {
   /** A table with a totals row, labelled as ExcelJS labels its first column. */
   const totalled = (): Workbook => {
@@ -2850,26 +3029,33 @@ describe("a table column's totals row", () => {
     });
   });
 
-  it('says a table with no totals row has nowhere to put one', async () => {
-    const wb = new Workbook();
-    wb.addWorksheet('S').addTable({
-      name: 'T',
-      ref: 'B2',
-      headerRow: true,
-      columns: [{ name: 'Q1' }, { name: 'Q2' }, { name: 'Q3' }],
-      rows: [
-        [1, 2, 3],
-        [4, 5, 6],
-      ],
-    });
-    const ws = wb.getWorksheet('S')!;
-    const before = await wholeOf(wb);
-    const table = ws.getTable('T')!;
-    table.getColumn(1).totalsRowFunction = 'sum';
-    table.name = 'Sales';
-    expect(() => table.commit()).toThrow(/has no totals row/);
-    expect(await wholeOf(wb)).toBe(before);
-    expect(ws.getTable('T')!.model.name).toBe('T');
+  it('keeps what a column totals for a row not shown yet', async () => {
+    // Both ways round, and all in one commit, as in ExcelJS.
+    for (const apart of [true, false]) {
+      const wb = new Workbook();
+      const ws = wb.addWorksheet('S');
+      ws.addTable(
+        plain({
+          columns: [
+            { name: 'a', totalsRowLabel: 'All' },
+            { name: 'b', totalsRowFunction: 'max' },
+          ],
+        }),
+      );
+      const table = ws.getTable('T')!;
+      expect(ws.getCell('B4').value).toBeNull();
+      table.getColumn(1).totalsRowFunction = 'sum';
+      if (apart) table.commit();
+      table.totalsRow = true;
+      table.commit();
+      expect(ws.getCell('A4').value).toBe('All');
+      expect(ws.getCell('B4').formula).toBe('SUBTOTAL(109,T[b])');
+      table.getColumn(1).totalsRowFunction = 'min';
+      table.totalsRow = false;
+      table.commit();
+      expect(ws.getCell('B4').value).toBeNull();
+      expect(table.getColumn(1).totalsRowFunction).toBe('min');
+    }
   });
 
   it('turns down a label and a formula a commit cannot hold together', () => {
@@ -4146,7 +4332,11 @@ describe('changing a table', () => {
     // moves with it: it still reads B2's text, which from a row further
     // down is a row further down (`A2*2` → `A4*2`).
     expect(table.tableRef).toBe('A1:B4');
-    expect(ws.getCell('B2').value).toEqual({ formula: 'A2*2' });
+    expect(ws.getCell('B2').value).toEqual({
+      formula: 'A2*2',
+      shareType: 'shared',
+      ref: 'B2:B4',
+    });
     expect(ws.getCell('B3').value).toBe(9);
     expect(ws.getCell('B4').value).toEqual({
       sharedFormula: 'B2',
@@ -4155,18 +4345,21 @@ describe('changing a table', () => {
     expect(ws.getCell('B4').formula).toBe('A4*2');
   });
 
-  it('refuses to leave the table with no rows, changing nothing', () => {
+  it('leaves one empty row when every row is taken out', () => {
     const { ws, table } = sheet();
     table.removeRows(0, 2);
+    table.commit();
     expect(table.height).toBe(0);
-    expect(() => table.commit()).toThrow(/at least one/);
-    expect(ws.getCell('A2').value).toBe(1);
-    expect(table.tableRef).toBe('A1:B3');
-    // The change is still pending, so putting a row back commits.
-    table.addRow([7, 8]);
+    expect(table.tableRef).toBe('A1:B2');
+    expect(ws.getCell('A2').value).toBeNull();
+    expect(ws.getCell('A3').value).toBeNull();
+    // A column goes out of a table with no rows as out of any other.
+    table.removeColumns(1);
+    table.commit();
+    table.addRow([7]);
     table.commit();
     expect(ws.getCell('A2').value).toBe(7);
-    expect(table.tableRef).toBe('A1:B2');
+    expect(table.tableRef).toBe('A1:A2');
   });
 
   it('refuses a row with more values than the table has columns', () => {
@@ -4225,13 +4418,17 @@ describe('changing a table', () => {
 
   it('says where a place out of the table is', () => {
     const { table } = sheet();
-    expect(() => table.addRow([1], 3)).toThrow(/from 0 to 2, not 3/);
+    expect(() => table.addRow([1], -1)).toThrow(/from 0 to 2, not -1/);
     expect(() => table.addRow([1], 1.5)).toThrow(/from 0 to 2, not 1.5/);
     expect(() => table.removeRows(2)).toThrow(/from 0 to 1, not 2/);
     expect(() => table.removeRows(0, 0)).toThrow(/from 1, not 0/);
     expect(() =>
       (table as unknown as { addRow(v: unknown): void }).addRow(1),
     ).toThrow(/array of values/);
+    // Past the last row is at the end, as in ExcelJS.
+    table.addRow([8, 9], 7);
+    table.commit();
+    expect(table.tableRef).toBe('A1:B4');
   });
 
   it('refuses to grow a table into another one, writing nothing', () => {
@@ -4342,7 +4539,7 @@ describe('changing a table', () => {
 
   it('puts the cells back where the table never moved', () => {
     const { ws, table } = sheet();
-    table.addRow([5, { nope: 1 } as never]);
+    table.addRow([5, { formula: '' } as never]);
     table.removeRows(0, 1);
     // Two rows before and two after, so the table keeps its height and
     // only the cells are written — and one of them is refused.
@@ -4353,7 +4550,7 @@ describe('changing a table', () => {
 
   it('puts the table back when a value of the new row is refused', () => {
     const { ws, table } = sheet();
-    table.addRow([5, { nope: 1 } as never]);
+    table.addRow([5, { formula: '' } as never]);
     expect(() => table.commit()).toThrow();
     // The table grew before the cells were written, so it is taken back
     // to where it was and the cells it took in are as they were.
@@ -5028,7 +5225,7 @@ describe('whether a table has a totals row', () => {
     expect(await tablePart(wb)).toBe(before);
   });
 
-  it('refuses the toggle beside rows, columns or what they total', () => {
+  it('refuses the toggle beside rows or columns', () => {
     const one = totalled().getWorksheet('S')!.getTable('T')!;
     one.totalsRow = false;
     one.addRow([9, 9]);
@@ -5040,7 +5237,7 @@ describe('whether a table has a totals row', () => {
     two.totalsRow = false;
     two.commit();
     two.totalsRow = true;
-    two.getColumn(1)!.totalsRowFunction = 'average';
+    two.addColumn({ name: 'Q9' }, [1, 2]);
     expect(() => {
       two.commit();
     }).toThrow(/cannot show the totals row of table "T" while its rows/u);
@@ -5577,7 +5774,7 @@ describe("a table column's filter button", () => {
     const table = wb.getWorksheet('S')!.getTable('T')!;
     table.addColumn({ name: 'c' }, [3]);
     expect(() => table.commit()).toThrow(
-      /cannot put a column into table "T", whose filter button it would have to hide: .*markup xcelljs does not model/u,
+      /cannot put a column into table "T", whose filter button it would have to show or hide: .*markup xcelljs does not model/u,
     );
   });
 
@@ -5597,7 +5794,7 @@ describe("a table column's filter button", () => {
     first.getColumn(0).filterButton = true;
     first.totalsRow = true;
     expect(() => first.commit()).toThrow(
-      /cannot show the totals row of table "T" while its rows, its columns, what they total or their filter buttons change/,
+      /cannot show the totals row of table "T" while its rows, its columns or their filter buttons change/,
     );
     const second = sheet.getTable('T')!;
     second.getColumn(0).filterButton = true;
@@ -6028,8 +6225,8 @@ describe('a format given with a table column', () => {
       expect(sheet.getCell(a).font).toEqual({ italic: true });
     // The short row gave no value here, so ExcelJS leaves these alone.
     for (const a of ['B3', 'C3']) {
-      expect(sheet.getCell(a).font).toBeNull();
-      expect(sheet.getCell(a).numFmt).toBeNull();
+      expect(sheet.getCell(a).font).toBeUndefined();
+      expect(sheet.getCell(a).numFmt).toBeUndefined();
     }
     // And it reaches the file, not just the object.
     const part = await partOf(wb, 'xl/worksheets/sheet1.xml');
@@ -6079,8 +6276,8 @@ describe('a format given with a table column', () => {
     });
     expect(sheet.getCell('A2').font).toEqual({ bold: true });
     expect(sheet.getCell('A2').numFmt).toBe('0%');
-    expect(sheet.getCell('B1').font).toBeNull();
-    expect(sheet.getCell('B2').font).toBeNull();
+    expect(sheet.getCell('B1').font).toBeUndefined();
+    expect(sheet.getCell('B2').font).toBeUndefined();
   });
 
   it('is undone whole when the table is refused', () => {
@@ -6413,11 +6610,9 @@ describe('a table told to spell its two names apart', () => {
     const back = new Workbook();
     await back.xlsx.load(await wb.xlsx.writeBuffer());
     expect(back.getWorksheet('S')!.getTables()).toHaveLength(1);
-    // The name it does answer to still finds it: this table's own
-    // totals cell refers to it, which is what stops the removal here.
-    expect(() => sheet.removeTable('T')).toThrow(
-      /cannot remove table "D": cell S!B4 refers to it/u,
-    );
+    // The name it does answer to finds it.
+    sheet.removeTable('T');
+    expect(sheet.getTables()).toHaveLength(0);
   });
 
   it('turns down renaming one it made itself', () => {
@@ -6440,5 +6635,101 @@ describe('a table told to spell its two names apart', () => {
     const table = back.getWorksheet('S')!.getTable('T')!;
     table.name = 'New';
     expect(() => table.commit()).toThrow(/only the second can be renamed/u);
+  });
+});
+
+describe('what a total comes to', () => {
+  const totalled = () => {
+    const wb = new Workbook();
+    const ws = wb.addWorksheet('S');
+    ws.addTable({
+      name: 'T',
+      ref: 'A1',
+      totalsRow: true,
+      columns: [
+        { name: 'a', totalsRowLabel: 'Sum', totalsRowResult: 1 },
+        { name: 'b', totalsRowFunction: 'sum', totalsRowResult: 7 },
+        { name: 'c' },
+      ],
+      rows: [
+        [1, 3, 5],
+        [2, 4, 6],
+      ],
+    });
+    return { wb, ws, table: ws.getTable('T')! };
+  };
+  const total = (result?: unknown) => ({
+    formula: 'SUBTOTAL(109,T[b])',
+    ...(result === undefined ? {} : { result }),
+  });
+
+  it('is kept in the cell beside the formula, as in ExcelJS', async () => {
+    const { wb, ws, table } = totalled();
+    expect(ws.getCell('B4').value).toEqual(total(7));
+    // A label has no result, and neither has a column totalling nothing.
+    expect(ws.getCell('A4').value).toBe('Sum');
+    const results = () =>
+      [0, 1, 2].map((at) => table.getColumn(at).totalsRowResult);
+    expect(results()).toEqual([undefined, 7, undefined]);
+    table.getColumn(1).totalsRowResult = 9;
+    expect(table.getColumn(1).totalsRowResult).toBe(9);
+    expect(ws.getCell('B4').value).toEqual(total(7));
+    table.commit();
+    expect(ws.getCell('B4').value).toEqual(total(9));
+    const back = new Workbook();
+    await back.xlsx.load(await wb.xlsx.writeBuffer());
+    expect(back.getWorksheet('S')!.getCell('B4').value).toEqual(total(9));
+    table.getColumn(1).totalsRowResult = undefined;
+    table.commit();
+    expect(ws.getCell('B4').value).toEqual(total());
+  });
+
+  it('goes in with a new total, a new name and new rows', () => {
+    const { ws, table } = totalled();
+    const column = table.getColumn(2);
+    column.totalsRowFunction = 'max';
+    expect(column.totalsRowResult).toBeUndefined();
+    column.totalsRowResult = 8;
+    column.name = 'd';
+    table.addRow([1, 2, 8]);
+    table.commit();
+    expect(ws.getCell('C5').value).toEqual({
+      formula: 'SUBTOTAL(104,T[d])',
+      result: 8,
+    });
+  });
+
+  it('is refused where no cell would hold it, changing nothing', () => {
+    const { ws, table } = totalled();
+    const column = table.getColumn(1);
+    expect(() => {
+      column.totalsRowResult = { formula: 'A1' } as never;
+    }).toThrow(/cannot be another formula/);
+    table.getColumn(0).totalsRowResult = 3;
+    expect(() => table.commit()).toThrow(/column "a" .* adds nothing up/);
+    const other = totalled();
+    other.table.getColumn(1).totalsRowResult = 3;
+    other.table.headerRow = false;
+    expect(() => other.table.commit()).toThrow(/commit that first/);
+    expect(ws.getCell('B4').value).toEqual(total(7));
+    expect(other.ws.getCell('B4').value).toEqual(total(7));
+  });
+
+  it('says nothing of a table with no totals row, or a column going in', () => {
+    const ws = new Workbook().addWorksheet('S');
+    const table = ws.addTable({
+      name: 'T',
+      ref: 'A1',
+      columns: [{ name: 'a' }, { name: 'b', totalsRowResult: 7 }],
+      rows: [[1, 2]],
+    });
+    expect(table.getColumn(1).totalsRowResult).toBeUndefined();
+    table.addColumn({ name: 'c' }, [3], 2);
+    expect(() => table.getColumn(2).totalsRowResult).toThrow(
+      /not on the sheet until commit/,
+    );
+    expect(() => table.getColumn(9).totalsRowResult).toThrow(/no column 9/);
+    table.getColumn(1).totalsRowResult = 7;
+    expect(() => table.commit()).toThrow(/adds nothing up in a totals row/);
   });
 });

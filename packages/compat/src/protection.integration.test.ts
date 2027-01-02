@@ -180,13 +180,6 @@ describe('filtering a sheet', () => {
     const filter = { from: 'A1', to: { row: 5, column: 12 } } as const;
     ws.autoFilter = filter;
     expect(ws.autoFilter).toEqual(filter);
-    // Frozen, as a format is: ExcelJS reads its own model again when it
-    // saves, so a change reaches the file there; here it would be lost.
-    const read = ws.autoFilter;
-    if (typeof read === 'object') {
-      // @ts-expect-error the filter a sheet gives back is read-only
-      expect(() => (read.to = 'E1')).toThrow(TypeError);
-    }
     // Once the range is something else, the range is the answer.
     ws.core.autoFilter = 'A1:B2';
     expect(ws.autoFilter).toBe('A1:B2');

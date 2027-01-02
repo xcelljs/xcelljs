@@ -11,6 +11,7 @@ import type { Edit } from '../xml';
 
 import {
   BUILTIN_NUMBER_FORMATS,
+  DATE_TIME_FORMAT_ID,
   FIRST_CUSTOM_NUMBER_FORMAT_ID,
   isBuiltinDateFormatId,
   isDateFormatCode,
@@ -214,6 +215,8 @@ export class StylesPart {
     serializeDxf(d, CANONICAL, 0),
   );
   private readonly dateFormatCache = new Map<number, boolean>();
+  /** The built-in format a date with a time of day is given where it has none. */
+  dateTimeFormat: number = DATE_TIME_FORMAT_ID;
   /** The first `<font>` element, replaced in place when the default font changes. */
   private defaultFontNode: OutlineNode | undefined;
   private defaultFontChanged = false;

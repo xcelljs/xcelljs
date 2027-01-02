@@ -17,7 +17,9 @@ async function runs(code: string): Promise<Uint8Array> {
     const made = (await import(pathToFileURL(file).href)) as {
       bytes: Uint8Array;
     };
-    return made.bytes;
+    // Compat gives a `Buffer` in Node.js, as ExcelJS does, and the core
+    // the `Uint8Array` a `Buffer` is: what is in them is compared.
+    return Uint8Array.from(made.bytes);
   } finally {
     await rm(where, { recursive: true, force: true });
   }

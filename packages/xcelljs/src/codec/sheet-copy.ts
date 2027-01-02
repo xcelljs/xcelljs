@@ -4,13 +4,7 @@ import { type Edit, splice } from '../xml';
 import { getAttribute } from './attributes';
 import { controlEdits } from './controls';
 import { textOf } from './fragment';
-import {
-  type Located,
-  children,
-  decodeReferences,
-  enter,
-  localIn,
-} from './names';
+import { type Located, children, enter, localIn, readMentions } from './names';
 import {
   NS_MAIN,
   NS_RELATIONSHIPS,
@@ -19,7 +13,12 @@ import {
 import { outline } from './outline';
 import { fillSlot, slotOf } from './ranges';
 import { isRevisionNamespace } from './scope';
+import { sparklineEdits, sparklinesRest } from './sparklines';
 import { editTag } from './tag';
+import {
+  validationExtensionEdits,
+  validationExtensionsRest,
+} from './validation-extensions';
 import { quoteSheetName } from './workbook';
 
 /**
@@ -245,6 +244,22 @@ export function mentionsSheet(formula: string, name: string): boolean {
   });
 }
 
+/**
+ * The two ends of each reference spanning sheets (`First:Last!A1`) in a
+ * formula, lower-cased. One into another workbook is none of this one's.
+ */
+export function sheetSpans(formula: string): [string, string][] {
+  if (!/:[^:!]*!/u.test(formula)) return [];
+  const tokens = tokenize(formula);
+  return tokens.flatMap((token, i) => {
+    if (token.kind !== 'word' || tokens[i - 1]?.kind === 'bracket') return [];
+    const ends = sheetPrefix(token.text)?.sheet.toLowerCase().split(':');
+    return ends?.length === 2 && !ends[0]!.startsWith('[')
+      ? [[ends[0]!, ends[1]!] as [string, string]]
+      : [];
+  });
+}
+
 /** One name or a span of them, written as a formula writes it. */
 function quoteSpan(ends: readonly string[]): string {
   const written = ends.map((end) => quoteSheetName(end));
@@ -275,10 +290,25 @@ export function copyRefusal(text: string, sheet: string): string | undefined {
       return 'it relates to other parts (embedded objects, ActiveX controls, …), which copying cannot carry yet';
     if (local === 'extLst') {
       const { open, close } = element.node;
-      const inside = decodeReferences(
-        text.slice(open.start, close.end),
-      ).toLowerCase();
-      if (inside.includes(key) || inside.includes(key.replace(/'/g, "''")))
+      // What its sparklines and data validations read names the copy
+      // already, whose name may hold the sheet's (`Data (2)`).
+      const { bindings } = element;
+      // Read value by value: the markup's own words say nothing of a
+      // sheet, and one called `Data` would be found in every `dataBar`.
+      const rest = validationExtensionsRest(
+        sparklinesRest(text.slice(open.start, close.end), bindings) ||
+          '<extLst/>',
+        bindings,
+      );
+      const { text: inside } = readMentions(rest || '<extLst/>');
+      const quoted = key.replace(/'/g, "''");
+      if (
+        inside.includes(`${key}!`) ||
+        inside.includes(`'${quoted}'!`) ||
+        // A reference spanning sheets, and the name by itself.
+        /:[^:!\n]*!/u.test(inside) ||
+        inside.split('\n').includes(key)
+      )
         return 'its extensions (extLst) name the sheet, which copying would not rewrite';
     }
   }
@@ -338,6 +368,22 @@ export function copiedSheetText(
         ),
       );
       continue;
+    }
+    // What its sparklines and data validations read names the copy, as its
+    // formulas do.
+    if (local === 'extLst') {
+      const { open, close } = node;
+      const inside = text.slice(open.start, close.end);
+      edits.push(
+        ...[
+          ...sparklineEdits(inside, element.bindings, rename),
+          ...validationExtensionEdits(inside, element.bindings, rename),
+        ].map((edit) => ({
+          ...edit,
+          start: edit.start + open.start,
+          end: edit.end + open.start,
+        })),
+      );
     }
     // The copy's tables, notes and drawing are its own (added once it is
     // there), under a new <tableParts>, <legacyDrawing> and <drawing>: what

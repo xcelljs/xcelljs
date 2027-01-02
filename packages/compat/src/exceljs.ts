@@ -38,6 +38,7 @@ import type {
   CompatNoteProtection,
 } from './note';
 import type { HeaderFooterLike, PageSetupLike } from './page-setup';
+import type { XlsxReadOptionsLike } from './read-options';
 import type { CompatRowModel } from './row-model';
 import type { SheetPropertiesLike } from './sheet-properties';
 import type { CompatSheetProtection } from './sheet-protection';
@@ -194,9 +195,15 @@ export type AddWorksheetOptions = SheetOptions;
 export type Anchor = AnchorLike;
 
 /* Reading and writing. */
+/**
+ * ExcelJS's own declaration of `Buffer`, which its types give away without
+ * meaning to: typed code says `file as ExcelJS.Buffer` to have `load` take
+ * what it has. Here it is the bytes `writeBuffer` gives.
+ */
+export type Buffer = Uint8Array<ArrayBuffer>;
 export type CsvReadOptions = CsvReadOptionsLike;
 export type CsvWriteOptions = CsvWriteOptionsLike;
-export type XlsxReadOptions = { ignoreNodes: string[] };
+export type XlsxReadOptions = XlsxReadOptionsLike;
 /**
  * ExcelJS's own adds a `zip` of JSZip's options on top; compat does not
  * use JSZip, so naming one here would promise what nothing reads. Code

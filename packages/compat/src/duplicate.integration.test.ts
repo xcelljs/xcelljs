@@ -106,7 +106,7 @@ describe('duplicating a row', () => {
     expect(ws.getRow(3).font).toEqual({ italic: true });
     // And a row with no format of its own gives none.
     ws.duplicateRow(4, 1, true);
-    expect(ws.getRow(5).font).toBeNull();
+    expect(ws.getRow(5).font).toBeUndefined();
   });
 
   it('keeps the value of a merge the insert grows over', async () => {

@@ -94,11 +94,16 @@ export interface CompatFillGradient {
 /** A fill as ExcelJS writes one, gradients and all. */
 export type CompatFillLike = CompatFillPattern | CompatFillGradient;
 
+/** What a protected sheet does with a cell (ExcelJS 4.4.0 `Protection`). */
+export type CompatProtection = {
+  -readonly [K in keyof Protection]: Protection[K];
+};
+
 export interface CompatStyle {
   numFmt?: string;
   font?: CompatFont;
   alignment?: CompatAlignment;
-  protection?: Protection;
+  protection?: CompatProtection;
   border?: CompatBorders;
   fill?: CompatFillLike;
 }
@@ -386,56 +391,52 @@ function fromCoreGradient(
 }
 
 /**
- * Each part of a style on its own, as ExcelJS hands it over: `null` when
- * the holder has nothing of its own there — which is what ExcelJS gives
- * for a cell it has no format record for.
+ * Each part of a style on its own, as ExcelJS hands it over: `undefined`
+ * when the holder has nothing of its own there, whether or not it comes
+ * from a file (4.4.0 measured, 2027-01-02).
  *
  * They are read one at a time on purpose: asking for one part of a cell's
  * format must not depend on compat being able to say the rest.
  */
-export function numFmtOf(style: CellStyle, fallback: CellStyle): string | null {
+export function numFmtOf(
+  style: CellStyle,
+  fallback: CellStyle,
+): string | undefined {
   return style.numberFormat === fallback.numberFormat
-    ? null
+    ? undefined
     : style.numberFormat;
 }
 
 export function fontOf(
   style: CellStyle,
   fallback: CellStyle,
-): CompatFont | null {
-  return same(style.font, fallback.font)
-    ? null
-    : freeze(fromCoreFont(style.font));
+): CompatFont | undefined {
+  return same(style.font, fallback.font) ? undefined : fromCoreFont(style.font);
 }
 
 export function fillOf(
   style: CellStyle,
   fallback: CellStyle,
-): CompatFillLike | null {
-  return same(style.fill, fallback.fill)
-    ? null
-    : freeze(fromCoreFill(style.fill));
+): CompatFillLike | undefined {
+  return same(style.fill, fallback.fill) ? undefined : fromCoreFill(style.fill);
 }
 
 export function borderOf(
   style: CellStyle,
   fallback: CellStyle,
-): CompatBorders | null {
-  if (same(style.border, fallback.border)) return null;
-  const border = fromCoreBorder(style.border);
-  return border === undefined ? null : freeze(border);
+): CompatBorders | undefined {
+  if (same(style.border, fallback.border)) return undefined;
+  return fromCoreBorder(style.border);
 }
 
-export function alignmentOf(style: CellStyle): CompatAlignment | null {
+export function alignmentOf(style: CellStyle): CompatAlignment | undefined {
   return style.alignment === undefined
-    ? null
-    : freeze(fromCoreAlignment(style.alignment));
+    ? undefined
+    : fromCoreAlignment(style.alignment);
 }
 
-export function protectionOf(style: CellStyle): Protection | null {
-  return style.protection === undefined
-    ? null
-    : freeze({ ...style.protection });
+export function protectionOf(style: CellStyle): CompatProtection | undefined {
+  return style.protection === undefined ? undefined : { ...style.protection };
 }
 
 function same(a: unknown, b: unknown): boolean {
@@ -448,40 +449,6 @@ function same(a: unknown, b: unknown): boolean {
  */
 export function sameStyle(a: CompatStyle, b: CompatStyle): boolean {
   return same(a, b);
-}
-
-/**
- * Styles are handed back frozen, as the core hands its own back
- * (AGENTS.md): a format is changed by assigning it, never by reaching
- * into what was read. ExcelJS lets `cell.font.bold = true` through and
- * keeps it; here that write would reach a copy and be lost, so it throws
- * instead of going quiet (apps/docs/migration.md).
- */
-function freeze<T>(value: T): T {
-  if (typeof value === 'object' && value !== null)
-    for (const inner of Object.values(value)) freeze(inner);
-  return Object.freeze(value);
-}
-
-/** Every part of a style, as ExcelJS hands one over. */
-export function fromCoreStyle(
-  style: CellStyle,
-  fallback: CellStyle,
-): CompatStyle {
-  const numFmt = numFmtOf(style, fallback);
-  const font = fontOf(style, fallback);
-  const fill = fillOf(style, fallback);
-  const border = borderOf(style, fallback);
-  const alignment = alignmentOf(style);
-  const protection = protectionOf(style);
-  return freeze({
-    ...(numFmt === null ? {} : { numFmt }),
-    ...(font === null ? {} : { font }),
-    ...(fill === null ? {} : { fill }),
-    ...(border === null ? {} : { border }),
-    ...(alignment === null ? {} : { alignment }),
-    ...(protection === null ? {} : { protection }),
-  });
 }
 
 /**
@@ -586,7 +553,7 @@ const EMPTY_FONT = {
 /**
  * The whole of a style as a patch: every field the core knows is named, so
  * applying it leaves exactly this style and nothing of what was there. It is
- * built from the core's own parts rather than through {@link fromCoreStyle},
+ * built from the core's own parts rather than through the ones read above,
  * so what the core says but ExcelJS cannot — a gradient stop's automatic
  * colour, say — travels unchanged.
  */

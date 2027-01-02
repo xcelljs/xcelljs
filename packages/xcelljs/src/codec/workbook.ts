@@ -44,13 +44,17 @@ function relationshipIdOf(
   return undefined;
 }
 
+/** Whether a sheet has a tab: a `veryHidden` one only VBA shows again. */
+export type SheetState = 'visible' | 'hidden' | 'veryHidden';
+
 export interface SheetEntry {
   /** What the workbook calls it; renaming a sheet writes it anew. */
   name: string;
   readonly sheetId: number;
   /** Relationship id (`r:id`) of the sheet part. */
   readonly relationshipId: string;
-  readonly state: 'visible' | 'hidden' | 'veryHidden';
+  /** Whether it has a tab; hiding a sheet says so where it stands. */
+  state: SheetState;
 }
 
 /**
@@ -183,6 +187,20 @@ function readView(attributes: readonly XmlAttribute[]): WorkbookView {
   };
 }
 
+/** Refuses a word for a sheet's tab that Excel has no meaning for. */
+export function checkSheetState(state: SheetState): void {
+  if (state !== 'visible' && state !== 'hidden' && state !== 'veryHidden')
+    throw new WriteError(
+      `a sheet is 'visible', 'hidden' or 'veryHidden', not ${JSON.stringify(state)}`,
+    );
+}
+
+/** What a `<sheet>` says of its tab; one saying nothing has one. */
+function stateOf(attributes: readonly XmlAttribute[]): SheetState {
+  const state = getAttribute(attributes, 'state');
+  return state === 'hidden' || state === 'veryHidden' ? state : 'visible';
+}
+
 /** What a window says, as attributes; `undefined` takes one off. */
 function viewAttributes(
   view: WorkbookViewLike,
@@ -253,10 +271,10 @@ export class WorkbookPart {
   private readonly sheetSources = new Map<SheetEntry, OutlineNode>();
   /** Sheets the file came with that are called something else now. */
   private readonly renamedSheets = new Map<SheetEntry, string>();
-  /** The `<sheet>` elements of the sheets taken out here. */
-  private readonly removedSheets: OutlineNode[] = [];
-  /** Whether a sheet was taken out, which moves what counts their places. */
-  private sheetsRemoved = false;
+  /** Whether a sheet went out or moved, which moves what counts their places. */
+  private placesChanged = false;
+  /** Whether the sheets stand in another order than the file has them in. */
+  private sheetsMoved = false;
   /** The windows the code asked for, which replace the ones the file says. */
   private wantedViews: WorkbookViewLike[] | undefined;
   /** What the file says, what the code asked for, and what writing needs. */
@@ -369,12 +387,11 @@ export class WorkbookPart {
       const relationshipId = relationshipIdOf(node.attributes, ns);
       if (name === undefined || relationshipId === undefined)
         throw new SpreadsheetError('<sheet> needs name and r:id');
-      const state = get('state');
       const entry: SheetEntry = {
         name,
         sheetId: Number(get('sheetId') ?? 0),
         relationshipId,
-        state: state === 'hidden' || state === 'veryHidden' ? state : 'visible',
+        state: stateOf(node.attributes),
       };
       part.sheets.push(entry);
       part.sheetSources.set(entry, node);
@@ -442,9 +459,58 @@ export class WorkbookPart {
     this.wantedViews = views.map((view) => ({ ...view }));
   }
 
-  /** Whether the windows wanted differ from the ones the file says. */
+  /** Whether sheet `entry` is shown or hidden other than the file has it. */
+  isRestated(entry: SheetEntry): boolean {
+    const node = this.sheetSources.get(entry);
+    return entry.state !== (node ? stateOf(node.attributes) : 'visible');
+  }
+
+  private get visibilityChanged(): boolean {
+    return this.sheets.some((entry) => this.isRestated(entry));
+  }
+
+  /**
+   * Refuses a workbook whose every sheet has been hidden: Excel shows one
+   * again as it opens it (16.118.1 measured, 2027-01-02). Asked as the
+   * workbook is written and not as a sheet is hidden, since a hidden sheet
+   * may well be added before the one that is shown. A file that came so is
+   * let through: the file says it, not us.
+   */
+  checkShown(): void {
+    if (
+      this.visibilityChanged &&
+      this.sheets.every((entry) => entry.state !== 'visible')
+    )
+      throw new WriteError(
+        'a workbook needs a sheet that is not hidden, and every sheet of this one is',
+      );
+  }
+
+  /**
+   * The windows to write. Excel shows a hidden sheet again where a window
+   * has its tab picked — saying nothing picks the first one — so once a
+   * sheet has been hidden here, such a window picks the nearest tab shown
+   * (16.118.1 measured, 2027-01-02). It is worked out as the workbook is
+   * written, so hiding a sheet and showing it again changes nothing.
+   */
+  private get writtenViews(): readonly WorkbookViewLike[] | undefined {
+    if (!this.visibilityChanged) return this.wantedViews;
+    const views = this.views;
+    let moved = false;
+    const settled = (views.length === 0 ? [EMPTY_VIEW] : views).map((view) => {
+      const picked = view.activeTab ?? 0;
+      // A tab that is not there is for `viewEdits` to refuse.
+      const state = this.sheets[picked]?.state;
+      if (state === undefined || state === 'visible') return view;
+      moved = true;
+      return { ...view, activeTab: this.shownTab(picked) };
+    });
+    return moved ? settled : this.wantedViews;
+  }
+
+  /** Whether the windows to write differ from the ones the file says. */
   private get viewsChanged(): boolean {
-    const wanted = this.wantedViews;
+    const wanted = this.writtenViews;
     if (wanted === undefined) return false;
     const held = this.viewNodes().map((node) => readView(node.attributes));
     if (held.length !== wanted.length) return true;
@@ -459,7 +525,8 @@ export class WorkbookPart {
     return (
       this.addedSheets.length > 0 ||
       this.renamedSheets.size > 0 ||
-      this.sheetsRemoved ||
+      this.visibilityChanged ||
+      this.placesChanged ||
       this.datesChanged ||
       this.calcChanged ||
       this.viewsChanged ||
@@ -890,23 +957,53 @@ export class WorkbookPart {
    */
   removeSheet(index: number): void {
     const entry = this.sheets[index]!;
-    const node = this.sheetSources.get(entry);
-    if (node) this.removedSheets.push(node);
     // The file's sheets keep their places here, gone or not: a written
     // `localSheetId` counts them as the file had them.
     this.renamedSheets.delete(entry);
     const addedAt = this.addedSheets.indexOf(entry);
     if (addedAt !== -1) this.addedSheets.splice(addedAt, 1);
     this.sheets.splice(index, 1);
-    // A sheet's own names are the sheet's: they go with it, and the
-    // ones of the sheets after it are now of a place one nearer.
     const after = (held: number) => (held > index ? held - 1 : held);
+    // A window pointing past the last sheet makes Excel put the file
+    // right as it opens it, so the tabs follow the sheets left.
+    this.placesMoved(
+      (held) => (held === index ? undefined : after(held)),
+      (held) => this.shownTab(after(held)),
+    );
+  }
+
+  /**
+   * Puts sheet `from` at `to`, both counting every sheet of the workbook.
+   * Everything counted by a sheet's place follows: the names of one
+   * sheet, and the tab a window has picked, which is still that sheet's.
+   */
+  moveSheet(from: number, to: number): void {
+    const was = [...this.sheets];
+    this.sheets.splice(to, 0, ...this.sheets.splice(from, 1));
+    this.sheetsMoved = true;
+    // A place past the last sheet is one the file said, and stays.
+    const now = (held: number) =>
+      was[held] === undefined ? held : this.sheets.indexOf(was[held]);
+    this.placesMoved(now, now);
+  }
+
+  /**
+   * Counts anew what is counted by a sheet's place: `now` gives the place
+   * a sheet has for the one it had, or nothing for a sheet that is gone,
+   * and `tab` the place a window's tab has.
+   */
+  private placesMoved(
+    now: (held: number) => number | undefined,
+    tab: (held: number) => number,
+  ): void {
+    // A sheet's own names are the sheet's: they go where it goes.
     // Worked out in full before anything is put back: a name moving to
     // where another one was must not take that one's place away.
     const names = [...this.userNames.values()].flatMap((change) => {
-      if (change.sheetIndex === index) return [];
       const sheetIndex =
-        change.sheetIndex === undefined ? undefined : after(change.sheetIndex);
+        change.sheetIndex === undefined ? undefined : now(change.sheetIndex);
+      if (change.sheetIndex !== undefined && sheetIndex === undefined)
+        return [];
       return [
         [
           this.nameKey(change.name, sheetIndex),
@@ -916,41 +1013,38 @@ export class WorkbookPart {
     });
     this.userNames.clear();
     for (const [key, change] of names) this.userNames.set(key, change);
-    const builtIns = [...this.builtInNames.values()].flatMap((pending) =>
-      pending.index === index
-        ? []
-        : [{ ...pending, index: after(pending.index) }],
-    );
+    const builtIns = [...this.builtInNames.values()].flatMap((pending) => {
+      const index = now(pending.index);
+      return index === undefined ? [] : [{ ...pending, index }];
+    });
     this.builtInNames.clear();
     for (const pending of builtIns)
       this.builtInNames.set(`${pending.index}:${pending.name}`, pending);
     for (const copied of [...this.copiedNames]) {
-      if (copied.sheetIndex === index)
+      const index = now(copied.sheetIndex);
+      if (index === undefined)
         this.copiedNames.splice(this.copiedNames.indexOf(copied), 1);
-      else copied.sheetIndex = after(copied.sheetIndex);
+      else copied.sheetIndex = index;
     }
-    // A window pointing past the last sheet makes Excel put the file
-    // right as it opens it, so the tabs follow the sheets left.
-    const onTab = (held: number) => this.shownTab(after(held));
-    const views = this.views.map((view) => ({
+    const held = this.views;
+    const views = held.map((view) => ({
       ...view,
       ...(view.activeTab === undefined
         ? {}
-        : { activeTab: onTab(view.activeTab) }),
+        : { activeTab: tab(view.activeTab) }),
       ...(view.firstSheet === undefined
         ? {}
-        : { firstSheet: onTab(view.firstSheet) }),
+        : { firstSheet: tab(view.firstSheet) }),
     }));
-    const held = this.views;
     if (
       views.some(
         (view, at) =>
-          view.activeTab !== held[at]?.activeTab ||
-          view.firstSheet !== held[at]?.firstSheet,
+          view.activeTab !== held[at]!.activeTab ||
+          view.firstSheet !== held[at]!.firstSheet,
       )
     )
       this.setViews(views);
-    this.sheetsRemoved = true;
+    this.placesChanged = true;
   }
 
   /**
@@ -973,7 +1067,7 @@ export class WorkbookPart {
    */
   private nameTag(node: OutlineNode, sheetIndex?: number): string {
     const tag = opened(this.source.slice(node.open.start, node.open.end));
-    if (!this.sheetsRemoved) return tag;
+    if (!this.placesChanged) return tag;
     const now =
       sheetIndex ??
       this.sheetNow(getAttribute(node.attributes, 'localSheetId'));
@@ -1038,34 +1132,7 @@ export class WorkbookPart {
     if (!this.isModified) return undefined;
     const q = (local: string) => this.ns.qualify(local);
     const edits: Edit[] = [];
-    if (this.addedSheets.length > 0) {
-      const sheets = this.children.get('sheets');
-      if (!sheets)
-        throw new SpreadsheetError('workbook has no <sheets> element');
-      // openpyxl declares xmlns:r on each <sheet> rather than on the root.
-      const rid =
-        this.ns.relationshipsPrefix === undefined
-          ? `xmlns:r="${NS_RELATIONSHIPS}" r:id`
-          : `${this.ns.relationshipsPrefix}:id`;
-      const records = this.addedSheets
-        .map(
-          (s) =>
-            `<${q('sheet')} name="${escapeAttribute(s.name)}" sheetId="${s.sheetId}" ${rid}="${escapeAttribute(s.relationshipId)}"/>`,
-        )
-        .join('');
-      pushAll(edits, appendChildren(this.source, sheets, records));
-    }
-    for (const node of this.removedSheets)
-      edits.push({ start: node.open.start, end: node.close.end, text: '' });
-    for (const [entry, name] of this.renamedSheets) {
-      const node = this.sheetSources.get(entry)!;
-      const tag = this.source.slice(node.open.start, node.open.end);
-      edits.push({
-        start: node.open.start,
-        end: node.open.end,
-        text: editTag(tag, [['name', name]]),
-      });
-    }
+    pushAll(edits, this.sheetEdits());
     if (
       this.builtInNames.size > 0 ||
       this.userNames.size > 0 ||
@@ -1073,7 +1140,7 @@ export class WorkbookPart {
       this.copiedNames.length > 0 ||
       // A sheet taken out takes its own names with it, and moves the
       // sheet every other name says it belongs to.
-      this.sheetsRemoved
+      this.placesChanged
     )
       pushAll(edits, this.definedNameEdits());
     // Only 1904 needs saying: a workbook that says nothing counts from
@@ -1134,10 +1201,61 @@ export class WorkbookPart {
     return splice(this.source, edits);
   }
 
+  /** Edits for the `<sheet>` elements: added, gone, changed or moved. */
+  private sheetEdits(): Edit[] {
+    const q = (local: string) => this.ns.qualify(local);
+    // openpyxl declares xmlns:r on each <sheet> rather than on the root.
+    const rid =
+      this.ns.relationshipsPrefix === undefined
+        ? `xmlns:r="${NS_RELATIONSHIPS}" r:id`
+        : `${this.ns.relationshipsPrefix}:id`;
+    const written = (s: SheetEntry): string => {
+      const node = this.sheetSources.get(s);
+      if (!node)
+        return `<${q('sheet')} name="${escapeAttribute(s.name)}" sheetId="${s.sheetId}"${s.state === 'visible' ? '' : ` state="${s.state}"`} ${rid}="${escapeAttribute(s.relationshipId)}"/>`;
+      const said: [string, string | undefined][] = [];
+      const name = this.renamedSheets.get(s);
+      if (name !== undefined) said.push(['name', name]);
+      if (this.isRestated(s))
+        said.push(['state', s.state === 'visible' ? undefined : s.state]);
+      const tag = this.source.slice(node.open.start, node.open.end);
+      return (
+        (said.length === 0 ? tag : editTag(tag, said)) +
+        this.source.slice(node.open.end, node.close.end)
+      );
+    };
+    const edits: Edit[] = [];
+    // A sheet of the file is written where the file has one: its own
+    // element's place, or — once the sheets have been moved — the next
+    // place along, so that whatever stands between them stays there.
+    const places = [...this.sheetSources];
+    for (const [at, [own, { open, close }]] of places.entries()) {
+      const entry = this.sheetsMoved
+        ? this.sheets[at]
+        : this.sheets.includes(own)
+          ? own
+          : undefined;
+      const text = entry === undefined ? '' : written(entry);
+      if (text !== this.source.slice(open.start, close.end))
+        edits.push({ start: open.start, end: close.end, text });
+    }
+    const added = this.sheetsMoved
+      ? this.sheets.slice(places.length)
+      : this.addedSheets;
+    if (added.length === 0) return edits;
+    const sheets = this.children.get('sheets');
+    if (!sheets) throw new SpreadsheetError('workbook has no <sheets> element');
+    pushAll(
+      edits,
+      appendChildren(this.source, sheets, added.map(written).join('')),
+    );
+    return edits;
+  }
+
   /** Edits for the windows the workbook was told to open in. */
   private viewEdits(): Edit[] {
     const q = (local: string) => this.ns.qualify(local);
-    const wanted = this.wantedViews!;
+    const wanted = this.writtenViews!;
     const bookViews = this.children.get('bookViews');
     const held = this.viewNodes();
     if (wanted.length === 0) {
@@ -1218,7 +1336,7 @@ export class WorkbookPart {
     const replaced = new Set<OutlineNode>();
     // A name of a sheet that is gone goes with it, before anything
     // else writes that element.
-    if (this.sheetsRemoved)
+    if (this.placesChanged)
       for (const node of nodes) {
         const written = getAttribute(node.attributes, 'localSheetId');
         if (written === undefined || this.sheetWas(written) === undefined)
@@ -1322,7 +1440,7 @@ export class WorkbookPart {
     }
     // A name of a sheet that moved says where it stands now. The names
     // written above say it themselves (see {@link nameTag}).
-    if (this.sheetsRemoved)
+    if (this.placesChanged)
       for (const node of nodes) {
         if (replaced.has(node)) continue;
         const written = getAttribute(node.attributes, 'localSheetId');

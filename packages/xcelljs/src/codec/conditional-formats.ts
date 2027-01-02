@@ -116,6 +116,8 @@ export interface CfRule {
     readonly thresholds: readonly Threshold[];
     readonly color?: Color;
     readonly showValue?: boolean;
+    /** What only the rule's Excel 2010 half can say, for a bar to write. */
+    readonly extended?: ExtendedBar;
   };
   readonly iconSet?: {
     readonly iconSet?: string;
@@ -131,6 +133,25 @@ export interface CfRule {
       readonly iconId: number;
     }[];
   };
+}
+
+/** A data bar as Excel 2010 draws one (`<x14:dataBar>`). */
+export interface ExtendedBar {
+  /** Its thresholds, which may be the two Excel 2007 has no name for. */
+  readonly thresholds: readonly (
+    | Threshold
+    | { readonly type: 'autoMin' | 'autoMax'; readonly value?: undefined }
+  )[];
+  readonly gradient: boolean;
+  readonly minLength: number;
+  readonly maxLength: number;
+  readonly direction: 'context' | 'leftToRight' | 'rightToLeft';
+  readonly axisPosition: 'automatic' | 'middle' | 'none';
+  /** `undefined` draws none. */
+  readonly border: Color | undefined;
+  readonly negativeColor: Color | 'same';
+  readonly negativeBorder: Color | 'same';
+  readonly axisColor: Color;
 }
 
 /** A `<conditionalFormatting>` element: rules over ranges. */
@@ -153,7 +174,10 @@ interface Item {
   xml?: string;
   /** Which copy of a split element this is (0 for the original). */
   copy?: number;
-  /** The `<x14:id>` each rule is written again with (a copy names a new twin). */
+  /**
+   * The `<x14:id>` each rule is written with: what an element made here
+   * names, and what the copy of one read from the file names anew.
+   */
   twinIds?: readonly (string | undefined)[];
 }
 
@@ -435,14 +459,22 @@ export class ConditionalFormats {
     return this.nextPriority;
   }
 
-  /** Adds an element with these rules over `ranges`. */
-  add(ranges: readonly CellRange[], rules: readonly CfRule[]): void {
+  /**
+   * Adds an element with these rules over `ranges`. `twins` names the
+   * Excel 2010 rule each is written beside, where it is beside one.
+   */
+  add(
+    ranges: readonly CellRange[],
+    rules: readonly CfRule[],
+    twins: readonly (string | undefined)[] = [],
+  ): void {
     this.insert({
       ranges: [...ranges],
       sqref: undefined,
       rules,
       source: undefined,
-      extended: false,
+      twinIds: twins,
+      extended: twins.some((id) => id !== undefined),
       removed: false,
       entries: [],
     });
@@ -1364,7 +1396,7 @@ export class ConditionalFormats {
     x14: NonNullable<ReturnType<ConditionalFormats['planExtensions']>>,
   ): void {
     for (const item of items) {
-      if (!pasted.has(item) || !item.source?.twins) continue;
+      if (!pasted.has(item)) continue;
       item.twinIds = twinNames(item).map((name) => {
         const at = name !== undefined && x14.named.get(name);
         return at
@@ -1436,7 +1468,7 @@ export class ConditionalFormats {
         else if (item.sqref === undefined)
           replaced.set(index, before + withSqref(item.source.xml, item.ranges));
       } else if (!item.removed) {
-        added += elementMarkup(scope, item.ranges, item.rules);
+        added += elementMarkup(scope, item);
       }
     }
     return { replaced, added };
@@ -1444,6 +1476,8 @@ export class ConditionalFormats {
 }
 
 const NS_X14 = 'http://schemas.microsoft.com/office/spreadsheetml/2009/9/main';
+/** The `uri` of the `<ext>` a rule names its Excel 2010 half in. */
+const TWIN_EXT_URI = '{B025F937-C7B1-47D3-B67F-A62EFF666E3E}';
 const NS_XM = 'http://schemas.microsoft.com/office/excel/2006/main';
 
 /**
@@ -1692,7 +1726,8 @@ function copiedParts(
  * copy names the twin's copy, not the one the file wrote it beside.
  */
 function twinNames(item: Item): (string | undefined)[] {
-  return (item.source?.twins ?? []).map(
+  if (!item.source) return [...item.twinIds!];
+  return item.source.twins.map(
     (twin, rule) => item.twinIds?.[rule] ?? twin?.id,
   );
 }
@@ -1946,19 +1981,23 @@ function parseThreshold(cfvo: Located): Threshold {
 }
 
 /** A new `<conditionalFormatting>` with its rules. */
-function elementMarkup(
-  scope: Scope,
-  ranges: readonly CellRange[],
-  rules: readonly CfRule[],
-): string {
+function elementMarkup(scope: Scope, item: Item): string {
+  const { ranges, rules } = item;
+  const twins = twinNames(item);
   const element = scope.element('conditionalFormatting');
   const inner = element.inner;
   let body = '';
-  for (const rule of rules) body += ruleMarkup(inner, rule);
+  rules.forEach((rule, at) => {
+    body += ruleMarkup(inner, rule, twins[at]);
+  });
   return `<${element.open} sqref="${sqrefOf(ranges)}">${body}</${element.name}>`;
 }
 
-function ruleMarkup(scope: Scope, rule: CfRule): string {
+function ruleMarkup(
+  scope: Scope,
+  rule: CfRule,
+  twin: string | undefined,
+): string {
   const bool = (value: boolean | undefined) =>
     value === undefined ? undefined : value ? '1' : '0';
   const attributes = attributeList([
@@ -2024,6 +2063,16 @@ function ruleMarkup(scope: Scope, rule: CfRule): string {
         ['reverse', rule.iconSet.reverse ? '1' : undefined],
       ]),
       thresholdsMarkup(rule.iconSet.thresholds),
+    );
+  if (twin !== undefined)
+    body += tag(
+      'extLst',
+      '',
+      tag(
+        'ext',
+        ` uri="${TWIN_EXT_URI}" xmlns:x14="${NS_X14}"`,
+        `<x14:id>${twin}</x14:id>`,
+      ),
     );
   return body
     ? `<${element.open}${attributes}>${body}</${element.name}>`

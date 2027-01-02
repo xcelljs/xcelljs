@@ -2016,7 +2016,7 @@ describe('inserting and deleting rows', () => {
     expect(() => carried.data.insertCopiedRows(2, 6, 1)).toThrow(
       /Excel 2010 conditional format \(x14\) over C3:C6 holds elements xcelljs does not model, which copying would lose/,
     );
-    // A sparkline in the same list still has nothing to follow it.
+    // One that is not written as sparklines are is not guessed at.
     const spark = await sheeted(
       bar('B2:B6', '$A$2'),
       `<ext uri="{s}"><x14:sparklineGroups xmlns:x14="${X14}">` +

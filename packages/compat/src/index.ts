@@ -41,7 +41,7 @@ export type { ColumnDefinition } from './column';
 export { Range } from './range';
 export { PENDING_ROW, Row } from './row';
 export type { CompatRowModel } from './row-model';
-export type { EachCellOptions, RowValues } from './row';
+export type { EachCellOptions, RowInput, RowValues } from './row';
 export { DefinedNames, PENDING_DEFINED_NAMES } from './defined-names';
 export { DataValidations, MAX_VALIDATION_CELLS } from './data-validations';
 export type { ValidationModel, ValidationModelInput } from './data-validations';
@@ -74,7 +74,13 @@ export {
   WorksheetReader,
 } from './stream-reader';
 export type { ReaderInput } from './input';
-export type { WorkbookReaderOptionsLike } from './stream-reader';
+export type {
+  HyperlinkReader,
+  SheetLink,
+  WorkbookReaderEvent,
+  WorkbookReaderOptionsLike,
+  WorksheetReaderEvent,
+} from './stream-reader';
 export { fromCoreColor, fromCoreFont, toCoreColor, toCoreFont } from './font';
 export type { CompatColor, CompatFont } from './font';
 export { deepFreeze } from './frozen';
@@ -162,6 +168,7 @@ declare namespace bundle {
   export type BorderDiagonal = Names.BorderDiagonal;
   export type BorderStyle = Names.BorderStyle;
   export type Borders = Names.Borders;
+  export type Buffer = Names.Buffer;
   export type CalculationProperties = Names.CalculationProperties;
   export type Cell = Names.Cell;
   export type CellErrorValue = Names.CellErrorValue;

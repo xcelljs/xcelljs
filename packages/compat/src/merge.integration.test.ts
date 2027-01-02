@@ -6,6 +6,7 @@ import { describe, expect, it } from 'vitest';
 
 import { ValueType } from './cell';
 import { Workbook } from './index';
+import { Range } from './range';
 
 async function reread(wb: Workbook): Promise<Workbook> {
   const read = new Workbook();
@@ -118,7 +119,48 @@ describe('merging a range', () => {
     ws.mergeCells('D1', 'C2');
     ws.mergeCells(1, 5, 2, 6);
     ws.mergeCells(['A4:B5']);
-    expect(ws.core.merges).toEqual(['A1:B2', 'C1:D2', 'E1:F2', 'A4:B5']);
+    ws.mergeCells({ top: 4, left: 3, bottom: 5, right: 4 });
+    ws.mergeCells(new Range('E4:F5'));
+    expect(ws.core.merges).toEqual([
+      'A1:B2',
+      'C1:D2',
+      'E1:F2',
+      'A4:B5',
+      'C4:D5',
+      'E4:F5',
+    ]);
+  });
+
+  it('keeps its value when a row is written through it', () => {
+    // ExcelJS 4.4.0 keeps both (2027-01-02): a row's own cells are made
+    // anew, and the `null` beside a title says nothing to the title.
+    const ws = new Workbook().addWorksheet('S');
+    ws.getCell('C2').value = 'block';
+    ws.mergeCells('C2:C6');
+    ws.mergeCells('A9:B9');
+    ws.getRow(3).values = ['y'];
+    ws.getRow(4).values = [1, 2, null, 4];
+    ws.insertRow(5, ['z', null, null]);
+    ws.getRow(10).values = ['title', null, 'x'];
+    expect(ws.core.merges).toEqual(['C2:C7', 'A10:B10']);
+    expect(ws.getCell('C2').value).toBe('block');
+    expect([ws.getCell('D4').value, ws.getCell('A5').value]).toEqual([4, 'z']);
+    expect(ws.getRow(10).values).toEqual([undefined, 'title', 'title', 'x']);
+    // A value that is there is the block's, and goes back with the row.
+    ws.getRow(3).values = ['y', null, 'new'];
+    expect(ws.getCell('C2').value).toBe('new');
+    expect(
+      () => (ws.getRow(3).values = ['y', null, 'no', 'x'.repeat(40_000)]),
+    ).toThrow(/32767/);
+    expect(ws.getCell('C2').value).toBe('new');
+    // And so for a column.
+    ws.getCell('F1').value = 'wide';
+    ws.mergeCells('F1:H1');
+    ws.spliceColumns(7, 0, [null, 'below']);
+    expect([ws.getCell('F1').value, ws.getCell('G2').value]).toEqual([
+      'wide',
+      'below',
+    ]);
   });
 
   it('refuses a range it cannot read', () => {
@@ -126,7 +168,7 @@ describe('merging a range', () => {
     for (const args of [
       [],
       ['A1', 'B2', 'Sheet2'],
-      [{ top: 1, left: 1, bottom: 2, right: 2 }],
+      [{ top: 1, left: 1, bottom: 2 }],
       [1, 2, 3],
     ] as unknown[][])
       expect(() => ws.mergeCells(...(args as never[]))).toThrow(
@@ -419,7 +461,7 @@ describe('unmerging', () => {
     ws.mergeCells('A1:B1');
     ws.unMergeCells('A1');
     expect(ws.getCell('A1').font).toEqual({ bold: true });
-    expect(ws.getCell('B1').font).toBeNull();
+    expect(ws.getCell('B1').font).toBeUndefined();
 
     const other = new Workbook().addWorksheet('S');
     other.getRow(1).font = { bold: true };
@@ -436,7 +478,7 @@ describe('unmerging', () => {
     ws.mergeCellsWithoutStyle('A1:B1');
     ws.unMergeCells('A1');
     // ExcelJS gave `undefined`: unmerging resets the cell either way.
-    expect(ws.getCell('B1').font).toBeNull();
+    expect(ws.getCell('B1').font).toBeUndefined();
   });
 
   it('leaves the merge in place when a covered cell cannot be reset', async () => {
@@ -481,7 +523,7 @@ describe('unmerging', () => {
       expect([...ws.core.merges].sort()).toEqual(['A2:C2', 'D1:E1']);
       ws.getCell('D1').font = { italic: true };
       expect(ws.getCell('E1').font).toEqual(
-        how === 'mergeCells' ? { italic: true } : null,
+        how === 'mergeCells' ? { italic: true } : undefined,
       );
       const back = (await reread(wb)).getWorksheet('S')!;
       expect([...back.core.merges].sort()).toEqual(['A2:C2', 'D1:E1']);

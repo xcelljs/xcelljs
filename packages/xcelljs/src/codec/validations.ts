@@ -1,5 +1,6 @@
 import type { CellRange } from '../model/address';
 import type { AxisEdit, ShiftScope } from '../model/shift';
+import type { XmlAttribute } from '../xml';
 import type { Spelling } from './namespace';
 import type { Scope } from './scope';
 
@@ -40,6 +41,10 @@ import {
   withoutUid,
 } from './ranges';
 import { startTagEnd } from './tag';
+import {
+  validationExtensions,
+  writeValidationExtensions,
+} from './validation-extensions';
 
 /** What a data validation can ask of a cell. */
 export const VALIDATION_TYPES = [
@@ -112,6 +117,17 @@ interface Item {
   readonly origin?: Origin;
   /** A copy of a split rule, which does not take the original's revision id. */
   readonly copy?: boolean;
+  /**
+   * Which rule of the sheet's `<extLst>` it is or is written after (see
+   * {@link validationExtensions}); `undefined` for a `<dataValidation>`.
+   */
+  place?: number;
+}
+
+/** The sheet's `<extLst>`, which holds the rules reading other sheets. */
+export interface ValidationExtensionSource {
+  read(): string | undefined;
+  write(markup: string): void;
 }
 
 interface Origin {
@@ -119,6 +135,8 @@ interface Origin {
   readonly rule: ValidationRule;
   /** Where the formulas are in `xml`. */
   readonly slots: Partial<Record<FormulaName, TextSlot>>;
+  /** Where the cells are, when they are an element of their own. */
+  readonly sqrefSlot?: TextSlot;
   /** Whether every range of the `sqref` can be read, so it can move. */
   readonly readable: boolean;
   /** Whether it holds elements xcelljs does not model, which are only kept. */
@@ -147,8 +165,10 @@ interface Held {
     ranges: CellRange[];
     sqref: string | undefined;
   }[];
-  readonly validations: number;
   readonly modified: boolean;
+  /** The `<extLst>`, and the place in it of each item it holds. */
+  readonly extensions: string | undefined;
+  readonly places: readonly (number | undefined)[];
 }
 
 interface Entry {
@@ -157,7 +177,9 @@ interface Entry {
 }
 
 /**
- * A sheet's data validations (`<dataValidations>`). Elements read from the
+ * A sheet's data validations: its `<dataValidations>`, and the rules reading
+ * other sheets, which Excel keeps in the `<extLst>`. Those are written back
+ * there as soon as they change. Elements read from the
  * file keep their markup (`xr:uid`, IME mode and the like) unless their
  * ranges change. New rules may not overlap existing ones: Excel applies one
  * rule per cell. Ranges index into a {@link RangeIndex}, so adding a rule
@@ -168,9 +190,46 @@ export class Validations {
   private index = new RangeIndex<Entry>();
   /** Number of `<dataValidation>` elements. */
   private validations = 0;
+  /** Number of other children of `<dataValidations>`, which are only kept. */
+  private kept = 0;
   private modified = false;
+  /** Whether the `<extLst>` says something else than the rules it holds. */
+  private stale = false;
 
-  constructor(markup: string | undefined, ns: Spelling) {
+  constructor(
+    markup: string | undefined,
+    private readonly ns: Spelling,
+    private readonly extensions?: ValidationExtensionSource,
+  ) {
+    this.readElements(markup, ns);
+    const written = extensions?.read();
+    if (!written) return;
+    validationExtensions(written, ns.bindings).forEach((read, place) => {
+      const rule = readRule(read.attributes, read.formula1, read.formula2);
+      this.insert({
+        ranges: rangesOf(read.sqref),
+        entries: [],
+        sqref: read.sqref,
+        rule,
+        xml: read.xml,
+        isValidation: true,
+        place,
+        origin: {
+          xml: read.xml,
+          rule,
+          slots: read.slots,
+          sqrefSlot: read.sqrefSlot,
+          // One that is not read in full is not among them.
+          readable: true,
+          extras: false,
+          formulaMarkup: [],
+          revisionIds: read.revisionIds,
+        },
+      });
+    });
+  }
+
+  private readElements(markup: string | undefined, ns: Spelling): void {
     if (!markup) return;
     const root = rootOf(markup, 3, ns);
     for (const child of childrenOf(root)) {
@@ -186,8 +245,6 @@ export class Validations {
         });
         continue;
       }
-      const get = (name: string) =>
-        child.node.attributes.find((a) => a.name === name)?.value;
       const base = child.node.open.start;
       const slots: Partial<Record<FormulaName, TextSlot>> = {};
       const formula = (local: FormulaName) => {
@@ -195,35 +252,14 @@ export class Validations {
         if (node) slots[local] = slotOf(markup, node, base);
         return node && textOf(markup, node);
       };
-      const sqref = get('sqref');
-      const type = get('type');
-      const operator = get('operator');
-      const errorStyle = get('errorStyle');
-      const rule: ValidationRule = {
-        type:
-          type && (VALIDATION_TYPES as readonly string[]).includes(type)
-            ? (type as ValidationType)
-            : 'any',
-        operator:
-          operator &&
-          (VALIDATION_OPERATORS as readonly string[]).includes(operator)
-            ? (operator as ValidationOperator)
-            : 'between',
-        ...defined('formula1', formula('formula1')),
-        ...defined('formula2', formula('formula2')),
-        allowBlank: isTrue(get('allowBlank')),
-        showDropDown: isTrue(get('showDropDown')),
-        showInputMessage: isTrue(get('showInputMessage')),
-        showErrorMessage: isTrue(get('showErrorMessage')),
-        errorStyle:
-          errorStyle === 'warning' || errorStyle === 'information'
-            ? errorStyle
-            : 'stop',
-        ...defined('errorTitle', get('errorTitle')),
-        ...defined('error', get('error')),
-        ...defined('promptTitle', get('promptTitle')),
-        ...defined('prompt', get('prompt')),
-      };
+      const sqref = child.node.attributes.find(
+        (a) => a.name === 'sqref',
+      )?.value;
+      const rule = readRule(
+        child.node.attributes,
+        formula('formula1'),
+        formula('formula2'),
+      );
       this.insert({
         ranges: rangesOf(sqref),
         entries: [],
@@ -363,29 +399,66 @@ export class Validations {
    * copies, so what they hold of the file comes back untouched.
    */
   private snapshot(): Held {
+    const items = [...this.items];
     return {
-      items: [...this.items].map((item) => ({
+      items: items.map((item) => ({
         item,
         ranges: item.ranges,
         sqref: item.sqref,
       })),
-      validations: this.validations,
       modified: this.modified,
+      extensions: this.extensions?.read(),
+      places: items.map((item) => item.place),
     };
   }
 
   /** Puts back what {@link snapshot} took down. */
   private restore(held: Held): void {
+    this.takeAll();
+    held.items.forEach(({ item, ranges, sqref }, i) => {
+      item.ranges = ranges;
+      item.sqref = sqref;
+      const place = held.places[i];
+      if (place !== undefined) item.place = place;
+      this.insert(item);
+    });
+    this.modified = held.modified;
+    this.extensions?.write(held.extensions ?? '');
+  }
+
+  /** Every item, which goes back in with {@link insert}. */
+  private takeAll(): Item[] {
+    const items = [...this.items];
     this.items.clear();
     this.index = new RangeIndex<Entry>();
     this.validations = 0;
-    for (const entry of held.items) {
-      entry.item.ranges = entry.ranges;
-      entry.item.sqref = entry.sqref;
-      this.insert(entry.item);
-    }
-    this.validations = held.validations;
-    this.modified = held.modified;
+    this.kept = 0;
+    return items;
+  }
+
+  /** Notes that what the file says of `item` is not what it says now. */
+  private touch(item: Item): void {
+    if (item.place === undefined) this.modified = true;
+    else this.stale = true;
+  }
+
+  /** Writes the rules of the `<extLst>` there, when any has changed. */
+  private sync(): void {
+    if (!this.stale) return;
+    this.stale = false;
+    const markup = this.extensions!.read()!;
+    const { bindings } = this.ns;
+    const held = validationExtensions(markup, bindings).map((): Item[] => []);
+    for (const item of this.items)
+      if (item.place !== undefined) held[item.place]!.push(item);
+    this.extensions!.write(
+      writeValidationExtensions(
+        markup,
+        bindings,
+        held.map((items) => items.map(markupOf)),
+      ),
+    );
+    held.flat().forEach((item, place) => (item.place = place));
   }
 
   /**
@@ -427,12 +500,10 @@ export class Validations {
       return { item, entries, pieces, rest: entries.map((e) => e.range) };
     });
     try {
-      const emptied = affected.filter(({ rest }) => rest.length === 0).length;
-      if (
-        emptied > 0 &&
-        emptied === this.validations &&
-        this.items.size > this.validations
-      )
+      const emptied = affected.filter(
+        ({ item, rest }) => rest.length === 0 && item.place === undefined,
+      ).length;
+      if (emptied > 0 && emptied === this.validations && this.kept > 0)
         throw new WriteError(
           `cannot remove the data validation over ${formatRange(range)}: it would remove the last rule, and <dataValidations> also holds elements that would be lost`,
         );
@@ -451,9 +522,10 @@ export class Validations {
       throw error;
     }
     for (const { item, entries, pieces, rest } of affected) {
+      this.touch(item);
       if (rest.length === 0) {
         this.items.delete(item);
-        this.validations--;
+        if (item.place === undefined) this.validations--;
       } else {
         item.ranges = rest;
         item.entries = entries;
@@ -461,9 +533,8 @@ export class Validations {
         for (const entry of pieces) this.index.add(entry);
       }
     }
-    if (affected.length === 0) return false;
-    this.modified = true;
-    return true;
+    this.sync();
+    return affected.length > 0;
   }
 
   /**
@@ -496,13 +567,10 @@ export class Validations {
         )
       )
         return `a formula of the data validation over ${sqrefOf(item.ranges)} holds elements xcelljs does not model, which rewriting it would lose`;
-      left += moved === undefined ? 1 : moved.length;
+      if (item.place === undefined)
+        left += moved === undefined ? 1 : moved.length;
     }
-    if (
-      left === 0 &&
-      this.validations > 0 &&
-      this.items.size > this.validations
-    )
+    if (left === 0 && this.validations > 0 && this.kept > 0)
       return 'it would remove every data validation, and <dataValidations> also holds elements that would be lost';
     return undefined;
   }
@@ -529,10 +597,7 @@ export class Validations {
    * at all, so its markup stays as the file has it.
    */
   mapFormulas(map: (formula: string) => string): void {
-    const items = [...this.items];
-    this.items.clear();
-    this.index = new RangeIndex<Entry>();
-    this.validations = 0;
+    const items = this.takeAll();
     for (const item of items) {
       const held = item.rule;
       if (held === undefined) {
@@ -553,7 +618,7 @@ export class Validations {
         this.insert(item);
         continue;
       }
-      this.modified = true;
+      this.touch(item);
       this.insert({
         ...item,
         entries: [],
@@ -566,20 +631,18 @@ export class Validations {
             }),
       });
     }
+    this.sync();
   }
 
   shift(edit: AxisEdit, scope: ShiftScope): void {
-    const items = [...this.items];
-    this.items.clear();
-    this.index = new RangeIndex<Entry>();
-    this.validations = 0;
+    const items = this.takeAll();
     for (const item of items) {
       const moved = item.rule && this.moved(item, edit, scope);
       if (!moved) {
         this.insert(item);
         continue;
       }
-      this.modified = true;
+      this.touch(item);
       moved.forEach(({ ranges, formulas }, copy) => {
         const rule = { ...item.rule! };
         FORMULAS.filter((name) => rule[name] !== undefined).forEach(
@@ -600,6 +663,7 @@ export class Validations {
         });
       });
     }
+    this.sync();
   }
 
   /**
@@ -721,8 +785,9 @@ export class Validations {
               xml: rewrite(item.origin, rule, ranges, true),
             }),
       });
-      this.modified = true;
+      this.touch(item);
     }
+    this.sync();
   }
 
   /** The ranges and rule a copy of `item`'s part on `band` would have. */
@@ -782,13 +847,10 @@ export class Validations {
     for (const item of this.items) {
       const ranges = joined.has(item) ? joined.get(item) : item.ranges;
       if (ranges === undefined) continue; // written with another
+      if (item.place !== undefined) continue; // written in the <extLst>
       if (item.isValidation) count++;
       if (item.xml !== undefined) {
-        // An element whose ranges changed keeps everything but its sqref.
-        xml +=
-          item.sqref === undefined && item.isValidation
-            ? withSqref(item.xml, item.ranges)
-            : item.xml;
+        xml += item.isValidation ? markupOf(item) : item.xml;
       } else {
         xml += ruleMarkup(scope, item.rule!, ranges);
       }
@@ -836,7 +898,8 @@ export class Validations {
 
   private insert(item: Item): void {
     this.items.add(item);
-    if (item.isValidation) this.validations++;
+    if (!item.isValidation) this.kept++;
+    else if (item.place === undefined) this.validations++;
     this.indexRanges(item);
   }
 
@@ -844,6 +907,49 @@ export class Validations {
     item.entries = item.ranges.map((range) => ({ range, item }));
     for (const entry of item.entries) this.index.add(entry);
   }
+}
+
+/** An element read from the file, keeping everything but its cells when they changed. */
+function markupOf({ sqref, xml, ranges, rule, origin, copy }: Item): string {
+  return sqref === undefined
+    ? rewrite(origin!, rule!, ranges, copy ?? false)
+    : xml!;
+}
+
+/** What the attributes and formulas of an element say. */
+function readRule(
+  attributes: readonly XmlAttribute[],
+  formula1: string | undefined,
+  formula2: string | undefined,
+): ValidationRule {
+  const get = (name: string) => attributes.find((a) => a.name === name)?.value;
+  const type = get('type');
+  const operator = get('operator');
+  const errorStyle = get('errorStyle');
+  return {
+    type:
+      type && (VALIDATION_TYPES as readonly string[]).includes(type)
+        ? (type as ValidationType)
+        : 'any',
+    operator:
+      operator && (VALIDATION_OPERATORS as readonly string[]).includes(operator)
+        ? (operator as ValidationOperator)
+        : 'between',
+    ...defined('formula1', formula1),
+    ...defined('formula2', formula2),
+    allowBlank: isTrue(get('allowBlank')),
+    showDropDown: isTrue(get('showDropDown')),
+    showInputMessage: isTrue(get('showInputMessage')),
+    showErrorMessage: isTrue(get('showErrorMessage')),
+    errorStyle:
+      errorStyle === 'warning' || errorStyle === 'information'
+        ? errorStyle
+        : 'stop',
+    ...defined('errorTitle', get('errorTitle')),
+    ...defined('error', get('error')),
+    ...defined('promptTitle', get('promptTitle')),
+    ...defined('prompt', get('prompt')),
+  };
 }
 
 /**
@@ -863,13 +969,13 @@ function rewrite(
       ? [fillSlot(slot, rule[name]!)]
       : [];
   });
-  const formulas = splice(xml, edits);
-  const end = startTagEnd(formulas);
-  const tag = formulas.slice(0, end);
-  return withSqref(
-    (copy ? withoutUid(tag, origin.revisionIds) : tag) + formulas.slice(end),
-    ranges,
-  );
+  if (origin.sqrefSlot) edits.push(fillSlot(origin.sqrefSlot, sqrefOf(ranges)));
+  const moved = splice(xml, edits);
+  const end = startTagEnd(moved);
+  const tag = moved.slice(0, end);
+  const written =
+    (copy ? withoutUid(tag, origin.revisionIds) : tag) + moved.slice(end);
+  return origin.sqrefSlot ? written : withSqref(written, ranges);
 }
 
 /** `{ [name]: value }` when the value is defined, else nothing. */

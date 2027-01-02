@@ -293,6 +293,9 @@ describe('SpreadsheetDocument.open', () => {
     expect(() => doc.renameSheet(doc.sheet('S')!, 'Other')).toThrow(
       'cannot rename sheet "S": editing Strict OOXML workbooks is not supported',
     );
+    expect(() => doc.moveSheet(doc.sheet('S')!, 0)).toThrow(
+      'cannot move sheet "S": editing Strict OOXML workbooks is not supported',
+    );
     expect(() => doc.removeSheet(doc.sheet('S')!)).toThrow(
       'cannot remove sheet "S": editing Strict OOXML workbooks is not supported',
     );
@@ -832,6 +835,9 @@ describe('validateSheetName', () => {
   it('rejects empty and blank names', () => {
     expect(() => validateSheetName('')).toThrow('sheet name is empty');
     expect(() => validateSheetName('   ')).toThrow('sheet name is empty');
+    expect(() => validateSheetName(0 as never)).toThrow(
+      'a sheet name is text, not number',
+    );
   });
 
   it('rejects names longer than 31 characters', () => {

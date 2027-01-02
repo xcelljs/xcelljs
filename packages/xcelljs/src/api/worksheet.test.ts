@@ -530,11 +530,15 @@ describe('rows, columns and sheet defaults', () => {
     ws.row(2).outlineLevel = 2;
     ws.column(3).outlineLevel = 1;
     expect(ws.rowOutlineLevel).toBe(2);
+    // What the groups come to, and nothing the sheet itself has said.
+    expect(ws.saidOutlineLevel('row')).toBe(0);
     expect(ws.columnOutlineLevel).toBe(1);
     // Said outright, the rows' own levels no longer set it.
     ws.rowOutlineLevel = 5;
     ws.columnOutlineLevel = 3;
     expect(ws.rowOutlineLevel).toBe(5);
+    expect(ws.saidOutlineLevel('row')).toBe(5);
+    expect(ws.saidOutlineLevel('column')).toBe(3);
     expect(ws.columnOutlineLevel).toBe(3);
     const reread = (await Workbook.read(await wb.write())).sheets[0]!;
     expect(reread.rowOutlineLevel).toBe(5);
@@ -1384,5 +1388,18 @@ describe('where a printed sheet breaks', () => {
     expect(() => (ws.rowPageBreaks = 4 as never)).toThrow(
       /row page breaks must be an array/,
     );
+  });
+});
+
+describe('moves', () => {
+  it('counts what carries cells to another place, and nothing else', () => {
+    const ws = new Workbook().addSheet('S');
+    ws.cell('A3').value = 1;
+    expect(ws.moves).toBe(0);
+    ws.insertRows(1);
+    ws.deleteColumns(3);
+    expect(ws.moves).toBe(2);
+    expect(() => ws.insertRows(0)).toThrow();
+    expect(ws.moves).toBe(2);
   });
 });

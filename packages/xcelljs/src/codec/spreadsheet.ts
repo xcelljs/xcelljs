@@ -1,10 +1,10 @@
 import type { CellRange } from '../model/address';
 import type { Relationship } from '../opc';
 import type { WriteOptions } from '../validate/rules';
-import type { SheetEntry } from './workbook';
+import type { SheetEntry, SheetState } from './workbook';
 import type { SheetContext } from './worksheet';
 
-import { MAX_ROWS, columnName } from '../model/address';
+import { MAX_COLUMNS, MAX_ROWS, columnName } from '../model/address';
 import {
   type AxisEdit,
   type BlockMove,
@@ -94,7 +94,9 @@ import {
   dropSheetReferences,
   mentionsSheet,
   renameSheetReferences,
+  sheetSpans,
 } from './sheet-copy';
+import { unpickedViews } from './sheet-views';
 import { StylesPart } from './styles';
 import {
   MAX_TABLE_NAME_LENGTH,
@@ -110,7 +112,12 @@ import {
   whyExcelNameIsWrong,
 } from './tables';
 import { VML_CONTENT_TYPE, VML_RELATIONSHIP, vmlBlocks } from './vml';
-import { type NamePlan, WorkbookPart, quoteSheetName } from './workbook';
+import {
+  type NamePlan,
+  WorkbookPart,
+  checkSheetState,
+  quoteSheetName,
+} from './workbook';
 import { WorksheetPart } from './worksheet';
 
 export const CONTENT_TYPE = {
@@ -234,6 +241,13 @@ export interface SheetHandle {
  */
 export const DEFAULT_MAX_CELLS = 16 * MAX_ROWS;
 
+/** How much of a workbook's sheets is held, at most (see `ReadLimits`). */
+export interface SheetLimits {
+  readonly maxCells: number;
+  readonly maxRows: number;
+  readonly maxRowCells: number;
+}
+
 /**
  * The spreadsheet layer over an OPC package: finds the workbook, styles,
  * shared strings and worksheets, decodes them, and writes back only what
@@ -340,15 +354,27 @@ export class SpreadsheetDocument {
 
   static async open(
     pkg: OpcPackage,
-    maxCells = DEFAULT_MAX_CELLS,
+    limits: Partial<SheetLimits> = {},
   ): Promise<SpreadsheetDocument> {
+    const maxCells = limits.maxCells ?? DEFAULT_MAX_CELLS;
+    const { maxRows = MAX_ROWS, maxRowCells = MAX_COLUMNS } = limits;
     const parts = await openWorkbookParts(pkg);
     let cells = 0;
     const context = {
       ...parts.context,
-      keeping: (more: number) => {
+      keeping: (more: number, inRow: number, rows: number) => {
         cells += more;
         // Said this way round so that a limit that is no number stops it.
+        if (!(rows <= maxRows))
+          throw new SpreadsheetError(
+            `a sheet holds more than ${maxRows} rows; ` +
+              'read it with WorkbookReader, or raise limits.maxRows',
+          );
+        if (!(inRow <= maxRowCells))
+          throw new SpreadsheetError(
+            `a row holds more than ${maxRowCells} cells; ` +
+              'read it with WorkbookReader, or raise limits.maxRowCells',
+          );
         if (!(cells <= maxCells))
           throw new SpreadsheetError(
             `the workbook holds more than ${maxCells} cells; ` +
@@ -990,6 +1016,23 @@ export class SpreadsheetDocument {
   }
 
   /**
+   * Takes the tab of each sheet hidden here out of the ones picked. Excel
+   * keeps it in the group otherwise (16.118.1 measured, 2027-01-02), and
+   * what is typed into the sheet shown goes into the hidden one as well.
+   */
+  private unpickHiddenSheets(): void {
+    for (const { entry, worksheet } of this.sheets) {
+      if (!worksheet || entry.state === 'visible') continue;
+      if (!this.workbook.isRestated(entry)) continue;
+      const views = unpickedViews(
+        worksheet.section('sheetViews'),
+        worksheet.ns,
+      );
+      if (views !== undefined) worksheet.replaceSection('sheetViews', views);
+    }
+  }
+
+  /**
    * Writes changed parts into the package. Unchanged parts are not touched, so
    * an unmodified document produces the original bytes.
    */
@@ -997,7 +1040,9 @@ export class SpreadsheetDocument {
     if (this.sheets.length === 0)
       throw new WriteError('a workbook needs at least one sheet');
     if (!this.isModified) return;
+    this.workbook.checkShown();
     this.checkSharedSheets();
+    this.unpickHiddenSheets();
     // Parts a sheet copy took as its own, byte for byte, and its charts.
     for (const [partName, source] of this.copiedParts)
       this.pkg.setPart(
@@ -1581,8 +1626,8 @@ export class SpreadsheetDocument {
   tableReference(
     table: TableModel,
     sheet: WorksheetPart,
-    /** Skip the table's own cells (they are being deleted with it). */
-    skipOwn = false,
+    /** Cells of the table itself to pass over: they go, or are rewritten. */
+    skipOwn?: (row: number, col: number) => boolean,
   ): string | undefined {
     const names = [table.name, table.nameAttribute].filter(
       (n): n is string => n !== undefined,
@@ -1602,8 +1647,11 @@ export class SpreadsheetDocument {
             r <= table.ref.bottom &&
             c >= table.ref.left &&
             c <= table.ref.right;
-          if (inside && skipOwn) continue;
-          if (inside ? value.formula.includes('[') : mentions(value.formula))
+          if (inside && skipOwn?.(r, c)) continue;
+          if (
+            (inside && value.formula.includes('[')) ||
+            mentions(value.formula)
+          )
             return `cell ${quoteSheetName(handle.entry.name)}!${columnName(c)}${r}`;
         }
     }
@@ -1861,6 +1909,90 @@ export class SpreadsheetDocument {
       });
   }
 
+  /**
+   * Puts a worksheet at `to`, counting the worksheets from 0. The names of
+   * one sheet and the tab a window has picked go with their sheet.
+   *
+   * A reference spanning sheets (`First:Last!A1`) reads the sheets that
+   * stand between the two, so Excel is asked to work the workbook out
+   * again where those are others now. Where a move puts its last sheet
+   * before its first, Excel has the reference name the next sheet along
+   * (`Aa:Cc` is `Bb:Cc` once `Aa` is behind `Cc`, and `Aa:Bb` is `Bb`
+   * alone: 16.118, 2027-01-02); that is refused, changing nothing.
+   */
+  moveSheet(sheet: SheetHandle, to: number): void {
+    const { name } = sheet.entry;
+    const refuse = (why: string): never => {
+      throw new WriteError(`cannot move sheet "${name}": ${why}`);
+    };
+    if (this.workbook.ns.strict)
+      refuse('editing Strict OOXML workbooks is not supported');
+    const others = this.sheets.filter(
+      (other) => other !== sheet && other.worksheet !== undefined,
+    );
+    if (!Number.isInteger(to) || to < 0 || to > others.length)
+      refuse(
+        `its place must be a whole number from 0 to ${others.length}, not ${to}`,
+      );
+    const was = this.sheets;
+    const now = was.filter((other) => other !== sheet);
+    // A chart sheet between two worksheets stays behind the first.
+    const next = others[to];
+    const last = others.at(-1);
+    now.splice(
+      next
+        ? now.indexOf(next)
+        : last
+          ? now.indexOf(last) + 1
+          : was.indexOf(sheet),
+      0,
+      sheet,
+    );
+    const from = was.indexOf(sheet);
+    const at = now.indexOf(sheet);
+    if (at === from) return;
+    const order = (sheets: readonly SheetHandle[]) =>
+      sheets.map((held) => held.entry.name.toLowerCase());
+    const [before, after] = [order(was), order(now)];
+    let read = false;
+    for (const formula of this.everyFormula())
+      for (const [first, end] of sheetSpans(formula)) {
+        const [a, b] = [before.indexOf(first), before.indexOf(end)];
+        // One naming a sheet that is not there reads nothing either way.
+        if (a === -1 || b === -1) continue;
+        const [c, d] = [after.indexOf(first), after.indexOf(end)];
+        if (a <= b !== c <= d)
+          refuse(
+            `a reference spanning sheets would run from its last to its first (${formula})`,
+          );
+        const between = (held: number, one: number, two: number) =>
+          held >= Math.min(one, two) && held <= Math.max(one, two);
+        if (
+          before.some(
+            (held, place) =>
+              between(place, a, b) !== between(after.indexOf(held), c, d),
+          )
+        )
+          read = true;
+      }
+    was.splice(at, 0, ...was.splice(from, 1));
+    this.workbook.moveSheet(from, at);
+    if (read) this.workbook.requestFullCalculation();
+  }
+
+  /**
+   * Every formula that may read a span of sheets. A chart is not among
+   * them: Excel takes no such reference for one.
+   */
+  private *everyFormula(): IterableIterator<string> {
+    for (const { worksheet } of this.sheets) {
+      if (!worksheet) continue;
+      yield* worksheet.formulaTexts();
+      yield* worksheet.ruleFormulas();
+    }
+    for (const { formula } of this.workbook.definedNameEntries()) yield formula;
+  }
+
   /** Sheets taken out here, whose parts go when the workbook is written. */
   private readonly removedSheets: SheetHandle[] = [];
 
@@ -1933,6 +2065,20 @@ export class SpreadsheetDocument {
         mentions: readMentions(text),
         changed: true,
       });
+  }
+
+  /**
+   * Shows sheet `sheet` or hides it. That a workbook needs one that is
+   * shown is asked as it is written (see {@link WorkbookPart.checkShown}).
+   */
+  setSheetState(sheet: SheetHandle, state: SheetState): void {
+    checkSheetState(state);
+    if (sheet.entry.state === state) return;
+    if (this.workbook.ns.strict)
+      throw new WriteError(
+        `cannot change whether sheet "${sheet.entry.name}" is shown: editing Strict OOXML workbooks is not supported`,
+      );
+    sheet.entry.state = state;
   }
 
   /**
@@ -2226,7 +2372,7 @@ export class SpreadsheetDocument {
     if (reason) refuse(reason);
     // A table whose rows all go takes nothing others still refer to.
     for (const table of part.removedTables(edit, scope(true))) {
-      const where = this.tableReference(table, part, true);
+      const where = this.tableReference(table, part, () => true);
       if (where)
         refuse(
           `it would delete table "${table.name}", and ${where} refers to it`,
@@ -2707,6 +2853,8 @@ const COPIED_RELATIONSHIPS = new Set([
 
 /** Excel's sheet name rules. Breaking them makes Excel repair the file (exceljs#2184). */
 export function validateSheetName(name: string): void {
+  if (typeof name !== 'string')
+    throw new WriteError(`a sheet name is text, not ${typeof name}`);
   if (name.length === 0 || name.trim().length === 0)
     throw new WriteError('sheet name is empty');
   if (name.length > 31)

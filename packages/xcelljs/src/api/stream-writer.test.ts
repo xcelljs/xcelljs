@@ -270,8 +270,8 @@ describe('WorkbookWriter rules', () => {
       await expect(ws.addRow(['x'], { height: -1 })).rejects.toThrow(
         /row height/,
       );
-      await expect(ws.addRow(['x'], { outlineLevel: 1 })).rejects.toThrow(
-        /outlineLevelRow = 1/,
+      await expect(ws.addRow(['x'], { outlineLevel: 8 })).rejects.toThrow(
+        /outline level/,
       );
       await ws.addRow(['c']);
       await writer.close();
@@ -515,6 +515,22 @@ describe('WorkbookWriter whose reader has gone', () => {
     await expect(ws.addRow(['b'])).rejects.toThrow(
       'the workbook stream was cancelled by its reader',
     );
+  });
+});
+
+describe('WorkbookWriter dates', () => {
+  it('takes the format of a date that has none', async () => {
+    const formats: (string | undefined)[] = [];
+    for (const id of [undefined, 14]) {
+      const bytes = await stream(async (writer) => {
+        if (id !== undefined) writer.dateTimeFormat = id;
+        await writer.addSheet('S').addRow([{ kind: 'date', value: date }]);
+        await writer.close();
+      });
+      const wb = await Workbook.read(bytes);
+      formats.push(wb.sheet('S')!.cell('A1').style.numberFormat);
+    }
+    expect(formats).toEqual(['m/d/yy h:mm', 'mm-dd-yy']);
   });
 });
 
@@ -1242,5 +1258,38 @@ describe('a totals formula that keeps a reference against #REF!', () => {
       await writer.close();
     });
     expect(bytes.length).toBeGreaterThan(0);
+  });
+});
+
+describe('WorkbookWriter hidden sheets', () => {
+  it('writes a sheet hidden, its tab picked nowhere', async () => {
+    const writer = new WorkbookWriter();
+    const bytes = collectStream(writer.readable);
+    const lists = writer.addSheet('Lists', { state: 'hidden' });
+    expect(lists.state).toBe('hidden');
+    lists.views = [{ selected: true }];
+    await lists.addRow([1]);
+    await lists.commit();
+    await expect(writer.close()).rejects.toThrow(/a sheet that is not hidden/);
+    // Nothing was closed: the sheet that is shown may still be added.
+    const data = writer.addSheet('Data');
+    expect(data.state).toBe('visible');
+    await data.commit();
+    await writer.close();
+    const back = await Workbook.read(await bytes);
+    expect(back.sheets.map((sheet) => sheet.state)).toEqual([
+      'hidden',
+      'visible',
+    ]);
+    expect(back.sheets[0]!.views[0]!.selected).toBe(false);
+    expect(back.views[0]!.activeTab).toBe(1);
+  });
+
+  it('refuses a word Excel has no meaning for, adding no sheet', () => {
+    const writer = new WorkbookWriter();
+    expect(() => writer.addSheet('S', { state: 'gone' as never })).toThrow(
+      /not "gone"/,
+    );
+    expect(() => writer.addSheet('S')).not.toThrow();
   });
 });

@@ -16,7 +16,7 @@ import type { AutoFilter, RangeArgs } from './merge';
 import type { WritableLike } from './outlet';
 import type { CompatHeaderFooter, PageSetupHandle } from './page-setup';
 import type { CompatProtectOptions } from './protection';
-import type { EachCellOptions, Row, RowValues } from './row';
+import type { EachCellOptions, Row, RowInput } from './row';
 import type { SheetPropertyName } from './sheet-properties';
 import type { CompatSheetProtection } from './sheet-protection';
 import type { BookViewLike } from './view';
@@ -37,13 +37,15 @@ import {
 import { pathToWrite } from './files';
 import { toCoreColor } from './font';
 import { deepFreeze } from './frozen';
+import { type Writable, plainCopy } from './live';
+import { asBuffer } from './node-buffer';
 import { Outlet } from './outlet';
 import { definePending } from './pending';
 import { Range } from './range';
 import { type SheetProperties, applyProperties } from './sheet-properties';
 import { WorkbookReader } from './stream-reader';
 import { toldBookViews } from './view';
-import { type SheetOptions, Workbook } from './workbook';
+import { DATE_FORMAT, type SheetOptions, Workbook } from './workbook';
 import { rowOf } from './worksheet';
 
 /** A row of a sheet, as `eachRow` is given one. */
@@ -85,8 +87,15 @@ export interface WorkbookWriterOptionsLike {
    * writes it either way (apps/docs/migration.md).
    */
   useStyles?: boolean;
-  zip?: { forceZip64?: boolean };
+  /**
+   * ExcelJS's options for its zip library. `forceZip64` is done as asked;
+   * how hard to compress (`zlib`, `store`) is taken and changes nothing,
+   * since the file holds the same either way.
+   */
+  zip?: { forceZip64?: boolean; store?: boolean; zlib?: object };
 }
+
+const ZIP_OPTIONS = ['forceZip64', 'store', 'zlib'];
 
 const WRITER_OPTIONS = [
   'stream',
@@ -143,6 +152,7 @@ export class WorkbookWriter {
       sharedStrings: options.useSharedStrings ?? false,
       zip64: options.zip?.forceZip64 ?? false,
     });
+    this.core.dateTimeFormat = DATE_FORMAT;
     const kept: Uint8Array[] = [];
     // As in ExcelJS, a stream comes before a file name.
     const file =
@@ -161,7 +171,7 @@ export class WorkbookWriter {
           if (kept.length === 0) return null;
           const all = join(kept);
           kept.length = 0;
-          return all;
+          return asBuffer(all);
         },
       };
     this.pump = this.pour(out && new Outlet(out), kept).finally(() => {
@@ -402,7 +412,12 @@ export class WorkbookWriter {
    * a sheet has already named cannot be taken away.
    */
   get views(): readonly DeepReadonly<BookViewLike>[] | undefined {
-    return this.buffer.views;
+    // A reading: the writer has to be told of a change, which `views = …`
+    // does and one made inside the array would not.
+    return (
+      this.buffer.views &&
+      deepFreeze(plainCopy(this.buffer.views) as BookViewLike[])
+    );
   }
 
   set views(views: readonly BookViewLike[]) {
@@ -594,6 +609,12 @@ export class WorksheetWriter {
     return this.buffer.state;
   }
 
+  /** Shows the sheet or hides it, before its first row is committed. */
+  set state(state: 'visible' | 'hidden' | 'veryHidden') {
+    this.ahead('state');
+    this.buffer.state = state;
+  }
+
   /** Whether the sheet is written out and closed. */
   get committed(): boolean {
     return this.closed;
@@ -601,7 +622,7 @@ export class WorksheetWriter {
 
   // ===== what the sheet says ahead of its rows ============================
 
-  get views(): DeepReadonly<ViewModel>[] {
+  get views(): Writable<ViewModel>[] {
     return this.buffer.views;
   }
 
@@ -853,11 +874,17 @@ export class WorksheetWriter {
     this.buffer.eachRow(options as EachRow, callback);
   }
 
-  addRow(values: RowValues, style?: string): Row {
+  addRow(values: RowInput, style?: string): Row {
     this.owner.check();
     if (this.ending)
       throw new XcellError(`sheet "${this.name}" is already committed`);
-    return this.buffer.addRow(values, style);
+    // The row above may have been written out already, with its format.
+    // ExcelJS's streaming sheet takes no style here and ignores one.
+    if (style !== undefined && style !== 'n')
+      throw new XcellError(
+        `@xcelljs/compat does not support the row style ${JSON.stringify(style)} on a streaming sheet; see https://xcelljs.github.io/xcelljs/migration`,
+      );
+    return this.buffer.addRow(values);
   }
 
   /** Writes out the rows this sheet holds and closes it. */
@@ -1000,7 +1027,9 @@ export class WorksheetWriter {
   /** @internal The core writer, with what the sheet says ahead of its rows. */
   private open(): SheetWriter {
     if (this.writer !== undefined) return this.writer;
-    const writer = this.owner.core.addSheet(this.name);
+    const writer = this.owner.core.addSheet(this.name, {
+      state: this.buffer.state,
+    });
     writer.views = this.buffer.core.views;
     for (const { min, max } of this.buffer.core.columnRanges())
       for (let at = min; at <= max; at++) {
@@ -1054,7 +1083,8 @@ export class WorksheetWriter {
         cells.length > 0 ||
         held.hasOwnStyle ||
         held.height !== undefined ||
-        held.hidden
+        held.hidden ||
+        held.outlineLevel !== 0
           ? values
           : undefined,
       cells,
@@ -1064,17 +1094,11 @@ export class WorksheetWriter {
   /** What the row itself says. */
   private rowOptions(row: number): RowOptions {
     const held = this.buffer.core.row(row);
-    // The file says the deepest level a sheet groups to ahead of its
-    // rows, and ExcelJS's streamed sheet has no surface for it — it
-    // writes `outlineLevelRow="0"` and groups the rows anyway.
-    if (held.outlineLevel !== 0)
-      throw new XcellError(
-        `@xcelljs/compat does not support grouping the rows of a streaming sheet yet (row ${row} of "${this.name}"); see https://xcelljs.github.io/xcelljs/migration`,
-      );
     return {
       row,
       ...(held.height === undefined ? {} : { height: held.height }),
       ...(held.hidden ? { hidden: true } : {}),
+      ...(held.outlineLevel === 0 ? {} : { outlineLevel: held.outlineLevel }),
       ...(held.hasOwnStyle ? { style: held.style } : {}),
     };
   }
@@ -1134,7 +1158,7 @@ function checkOptions(options: WorkbookWriterOptionsLike): void {
         )} on a streaming workbook writer yet; see https://xcelljs.github.io/xcelljs/migration`,
     );
   const zip = Object.keys(options.zip ?? {}).filter(
-    (key) => key !== 'forceZip64',
+    (key) => !ZIP_OPTIONS.includes(key),
   );
   if (zip.length > 0)
     throw new XcellError(
@@ -1144,7 +1168,7 @@ function checkOptions(options: WorkbookWriterOptionsLike): void {
     );
 }
 
-function join(parts: readonly Uint8Array[]): Uint8Array {
+function join(parts: readonly Uint8Array[]): Uint8Array<ArrayBuffer> {
   const out = new Uint8Array(parts.reduce((all, one) => all + one.length, 0));
   let at = 0;
   for (const one of parts) {
