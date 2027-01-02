@@ -92,7 +92,10 @@ export interface TableInput {
   /**
    * Whether the last row of `ref` is a totals row (default `false`), as
    * Excel's "Total Row" writes one: its cells come from the columns'
-   * `totalsLabel` and `totalsFunction`, and must be empty.
+   * `totalsLabel` and `totalsFunction`, and must be empty. Say `false` to
+   * give the columns totals of a row that is not shown: the table keeps
+   * them for the day it is (see {@link Worksheet.setTableTotalsRow}).
+   * Left out, a column that totals something is refused.
    */
   readonly totalsRow?: boolean;
   /** Filter buttons in the header row (default `true`; needs a header row). */
@@ -259,7 +262,10 @@ export function planTable(
       (column, i) => columnName_(column, name, i),
     );
     totals = (columns as readonly (string | TableColumnInput)[]).map(
-      (column, i) => totalOf(column, name, totalsRow, names[i]!),
+      // Said to be `false` is a row known to be hidden; left out, it may
+      // be one forgotten, and the totals would show nowhere.
+      (column, i) =>
+        totalOf(column, name, input.totalsRow !== undefined, names[i]!),
     );
     buttons = (columns as readonly (string | TableColumnInput)[]).map(
       (column, i) =>
@@ -330,18 +336,14 @@ export interface PlannedTotal {
 }
 
 /**
- * Checks what a column is to put in the totals row of a table that has
- * one, and what its cell then holds. Changes nothing.
+ * Checks what a column is to put in the totals row of a table, and what
+ * its cell then holds where the row is shown. Changes nothing.
  */
 export function planTotal(
   table: TableModel,
   column: string | number,
   input: TableTotalInput | undefined,
 ): PlannedTotal {
-  if (!table.totalsRow)
-    throw new WriteError(
-      `table "${table.name}" has no totals row, so its columns put nothing in one`,
-    );
   const index =
     typeof column === 'number'
       ? column

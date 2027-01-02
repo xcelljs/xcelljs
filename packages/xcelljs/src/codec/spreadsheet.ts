@@ -1626,8 +1626,8 @@ export class SpreadsheetDocument {
   tableReference(
     table: TableModel,
     sheet: WorksheetPart,
-    /** Skip the table's own cells (they are being deleted with it). */
-    skipOwn = false,
+    /** Cells of the table itself to pass over: they go, or are rewritten. */
+    skipOwn?: (row: number, col: number) => boolean,
   ): string | undefined {
     const names = [table.name, table.nameAttribute].filter(
       (n): n is string => n !== undefined,
@@ -1647,8 +1647,11 @@ export class SpreadsheetDocument {
             r <= table.ref.bottom &&
             c >= table.ref.left &&
             c <= table.ref.right;
-          if (inside && skipOwn) continue;
-          if (inside ? value.formula.includes('[') : mentions(value.formula))
+          if (inside && skipOwn?.(r, c)) continue;
+          if (
+            (inside && value.formula.includes('[')) ||
+            mentions(value.formula)
+          )
             return `cell ${quoteSheetName(handle.entry.name)}!${columnName(c)}${r}`;
         }
     }
@@ -2369,7 +2372,7 @@ export class SpreadsheetDocument {
     if (reason) refuse(reason);
     // A table whose rows all go takes nothing others still refer to.
     for (const table of part.removedTables(edit, scope(true))) {
-      const where = this.tableReference(table, part, true);
+      const where = this.tableReference(table, part, () => true);
       if (where)
         refuse(
           `it would delete table "${table.name}", and ${where} refers to it`,

@@ -1191,30 +1191,23 @@ describe('README: Tables', () => {
     table.commit();
     expect(table.headerRow).toBe(true);
     // remove a column / insert one: these do carry now, through the
-    // core's own Insert and Delete. The README's new column also names a
-    // totals function, a totals formula, a totals result and a filter
-    // button, and a column going in cannot take those (apps/docs/migration.md).
+    // core's own Insert and Delete.
     // A removal goes in a commit of its own: the core cannot put a
     // column back as it was (apps/docs/migration.md).
     table.removeColumns(1, 1);
     table.commit();
     table = ws.getTable('MyTable')!;
-    const letter = {
-      name: 'Letter',
-      totalsRowFunction: 'custom',
-      totalsRowFormula: 'ROW()',
-      filterButton: true,
-    } as never;
-    // The README's own index is 2, which is past the end of the one
-    // column it has left; ExcelJS puts such a column at the end, and
-    // compat says so, as `addRow` does for a row (apps/docs/migration.md).
-    expect(() => table.addColumn(letter, ['a', 'b', 'c', 'd'], 2)).toThrow(
-      /index must be a whole number from 0 to 1, not 2/,
+    table.addColumn(
+      {
+        name: 'Letter',
+        totalsRowFunction: 'custom',
+        totalsRowFormula: 'ROW()',
+        totalsRowResult: 6,
+        filterButton: true,
+      },
+      ['a', 'b', 'c', 'd'],
+      2,
     );
-    expect(() => table.addColumn(letter, ['a', 'b', 'c', 'd'], 1)).toThrow(
-      /cannot give a column added to a table its `filterButton`/,
-    );
-    table.addColumn({ name: 'Letter' }, ['a'], 1);
     table.commit();
     expect(ws.getRow(1).values).toEqual([undefined, 'Date', 'Letter']);
     expect(ws.getRow(2).values[2]).toBe('a');
@@ -1224,12 +1217,10 @@ describe('README: Tables', () => {
     table.commit();
     expect(ws.getRow(1).values).toEqual([undefined, 'Date', 'Code']);
     const loose2 = table.getColumn(1) as unknown as Record<string, unknown>;
-    // The README's `filterButton` line carries now: this table has no
-    // filter, so the commit gives it one and the column draws a button.
-    expect(loose2['filterButton']).toBe(false);
-    table.getColumn(1).filterButton = true;
+    expect(loose2['filterButton']).toBe(true);
+    table.getColumn(1).filterButton = false;
     table.commit();
-    expect(table.getColumn(1).filterButton).toBe(true);
+    expect(table.getColumn(1).filterButton).toBe(false);
     expect(table.getColumn(0).filterButton).toBe(false);
     // A format has nowhere to read from, and says so when written.
     expect(loose2['style']).toBeUndefined();
@@ -1237,11 +1228,11 @@ describe('README: Tables', () => {
       loose2['style'] = 'x';
     }).toThrow(/@xcelljs\/compat cannot change `style` on a table column/);
     // The totals lines carry now, through the core: this table has no
-    // totals row, so the commit says where they would go
-    // (apps/docs/migration.md).
+    // totals row, so it keeps them for the day it has.
     const column = table.getColumn(1);
     column.totalsRowLabel = 'Totals';
-    expect(() => table.commit()).toThrow(/has no totals row/);
+    table.commit();
+    expect(table.getColumn(1).totalsRowLabel).toBe('Totals');
     // On a table that has one they go in, cell and table part together.
     const sheet = new ExcelJS.Workbook().addWorksheet('S');
     sheet.addTable({

@@ -3294,7 +3294,8 @@ export class Worksheet {
   }
 
   private placeTable(plan: TablePlan): Table {
-    const { input, footprint, clear, data, styles, results, range } = plan;
+    const { input, footprint, clear, blank, data, styles, results, range } =
+      plan;
     // The core turns down a table that lands on another, but the cells go
     // in before it is asked, and clearing a cell in another table's totals
     // row takes that column's total off — a change that lives in the other
@@ -3334,6 +3335,14 @@ export class Worksheet {
         `cannot place table "${input.name}" over ${input.ref}: it overlaps the merged range ${ref}`,
       );
     }
+    // ExcelJS leaves what stands under an empty table's header where it is;
+    // the row Excel keeps there would take it in as data.
+    if (blank !== undefined)
+      for (let col = range.left; col <= range.right; col++)
+        if (this.cellAt(blank, col).value !== null)
+          throw new XcellError(
+            `cannot place table "${input.name}" with no rows of data: Excel keeps one empty row in such a table, and ${columnName(col)}${blank} is not empty`,
+          );
     const before = this.snapshotCells(footprint);
     try {
       // The header and totals cells are the core's to write, and it turns
@@ -3360,11 +3369,7 @@ export class Worksheet {
         ]) {
           const style = styles[col - range.left];
           if (!style) continue;
-          const cell = this.cellAt(row, col);
-          // The parts as `planTable` read and checked them, not read
-          // again: a getter could otherwise hand over something else.
-          for (const [part, value] of style)
-            (cell as unknown as Record<string, unknown>)[part] = value;
+          putStyle(this.cellAt(row, col), style);
         }
       this.core.addTable(input);
       this.writeTotalResults(input.name, results);
@@ -3389,7 +3394,7 @@ export class Worksheet {
     // `getTable` gives, as ExcelJS hands back the very same object
     // (4.4.0, measured 2026-12-19).
     const key = input.nameAttribute ?? input.name;
-    const table = new Table(this, key);
+    const table = new Table(this, key, blank !== undefined);
     this.setTableObject(key, table);
     return table;
   }
@@ -3426,7 +3431,8 @@ export class Worksheet {
     const key = name.toLowerCase();
     let table = this.tableObjects.get(key);
     if (!table) {
-      table = new Table(this, name);
+      // Read from a file, one empty row is how Excel writes a table with none.
+      table = new Table(this, name, true);
       this.tableObjects.set(key, table);
     }
     return table;
@@ -3482,12 +3488,6 @@ export class Worksheet {
     const model = fromCoreTable(entry);
     const was = parseRange(model.tableRef)!;
     const width = model.columns.length;
-    // Excel keeps a data row in every table, and the core turns down a
-    // table without one — the same rule `addTable` says out loud.
-    if (rows.length === 0)
-      throw new XcellError(
-        `cannot leave table "${model.name}" with no rows of data: Excel keeps at least one`,
-      );
     for (const [index, values] of rows.entries())
       if (values !== undefined && values.length > width)
         throw new XcellError(
@@ -3644,7 +3644,7 @@ export class Worksheet {
   commitTable(
     name: string,
     edits: readonly TableColumnEdit[],
-    rows: readonly TableRowEdit[] | undefined,
+    given: readonly TableRowEdit[] | undefined,
     stamp: string,
     renameTo: string | undefined,
     final: readonly string[] | undefined,
@@ -3690,6 +3690,15 @@ export class Worksheet {
       1 -
       (model.headerRow ? 1 : 0) -
       (model.totalsRow ? 1 : 0);
+    // Excel keeps one empty row in a table with no data; one that is
+    // there already stays as it is.
+    const rows =
+      given?.length !== 0
+        ? given
+        : data === 1 &&
+            this.tableDataRows(name)[0]!.every((value) => value === null)
+          ? [undefined]
+          : [(final ?? model.columns).map(() => null)];
     const alsoHeight = rows !== undefined && rows.length !== data;
     // A commit that writes rows at all, which is what ExcelJS's own
     // writes the totals row over.
@@ -3791,7 +3800,12 @@ export class Worksheet {
     // whether any column draws one today — a table ExcelJS wrote with
     // every button hidden still has the filter, and the core would give
     // the new column the only button in it.
-    const hides = entry.autoFilter && moves.some((edit) => edit.kind === 'add');
+    // One of the columns going in may bring the filter along, too. A
+    // table with no header row has nowhere to draw a button.
+    const shows = (edit: TableColumnMove) =>
+      edit.kind === 'add' && model.headerRow && edit.more.filterButton;
+    const filtered = entry.autoFilter || moves.some(shows);
+    const hides = filtered && moves.some((edit) => edit.kind === 'add');
     // compat knows a table by the file's `name`, the core renames what
     // the formulas say, and a file that spells the two differently is
     // read as it is written — so one of those is turned down rather
@@ -3820,17 +3834,12 @@ export class Worksheet {
       // Everything a commit would be turned down for is said before any
       // of it is written, and that is worked out against the table as it
       // stands: a row or column change moves the row the toggle takes or
-      // gives back, and what a column totals cannot even be asked about
-      // while the table has no totals row. So the toggle is committed on
-      // its own, as taking a column out already is.
-      if (
-        moves.length > 0 ||
-        alsoRows ||
-        totals.length > 0 ||
-        buttons.length > 0
-      )
+      // gives back. So the toggle is committed on its own, as taking a
+      // column out already is — but for what the columns total, which
+      // the table keeps whether or not the row is shown.
+      if (moves.length > 0 || alsoRows || buttons.length > 0)
         throw new XcellError(
-          `cannot ${totalsRow ? 'show' : 'hide'} the totals row of table "${model.name}" while its rows, its columns, what they total or their filter buttons change: the toggle is worked out against the table as it stands, so commit it on its own, then the rest`,
+          `cannot ${totalsRow ? 'show' : 'hide'} the totals row of table "${model.name}" while its rows, its columns or their filter buttons change: the toggle is worked out against the table as it stands, so commit it on its own, then the rest`,
         );
     }
     let at = was.left;
@@ -3948,7 +3957,7 @@ export class Worksheet {
       const why = this.core.whyTableFilterIsStuck(held);
       if (why)
         throw new XcellError(
-          `cannot put a column into table "${model.name}", whose filter button it would have to hide: ${why.replace(/^[^:]*: /u, '')}`,
+          `cannot put a column into table "${model.name}", whose filter button it would have to show or hide: ${why.replace(/^[^:]*: /u, '')}`,
         );
     }
     // The toggle writes cells of its own, and it comes with no rows, so
@@ -3974,7 +3983,7 @@ export class Worksheet {
       // part is told right away, while this index is still the one the
       // column went in at — a later move carries the answer along.
       if (hides && edit.kind === 'add')
-        this.core.setTableFilterButton(held, edit.index, false);
+        this.core.setTableFilterButton(held, edit.index, shows(edit));
     }
     // The rows go in the same step, so a commit they turn down leaves
     // the columns as they were as well. A commit with nothing but names
@@ -3991,10 +4000,10 @@ export class Worksheet {
     // table is there — the stamp above settled that.
     // The toggle, which this commit holds on its own: nothing above it
     // has written a cell, and nothing below it has one to write.
-    if (totalsRow !== undefined) this.core.setTableTotalsRow(held, totalsRow);
-    if (headerRow !== undefined) this.core.setTableHeaderRow(held, headerRow);
     for (const { index, total } of totals)
       this.core.setTableTotal(held, index, total);
+    if (totalsRow !== undefined) this.core.setTableTotalsRow(held, totalsRow);
+    if (headerRow !== undefined) this.core.setTableHeaderRow(held, headerRow);
     this.writeTotalResults(held, results);
     // How the table is drawn writes no cell, so it can go beside the
     // totals, before the names take the formulas along.
@@ -4119,8 +4128,21 @@ export class Worksheet {
     for (const [offset, value] of edit.values.entries()) {
       const row = top + offset;
       if (row > last) break;
-      this.getCell(row, col).value = value ?? null;
+      const cell = this.getCell(row, col);
+      cell.value = value ?? null;
+      putStyle(cell, edit.more.style);
     }
+    if (model.headerRow) putStyle(this.getCell(was.top, col), edit.more.style);
+    const { total, result } = edit.more;
+    if (total !== undefined) {
+      this.core.setTableTotal(model.displayName, edit.index, total);
+      if (result !== undefined && model.totalsRow)
+        this.writeTotalResults(model.displayName, [
+          { index: edit.index, result },
+        ]);
+    }
+    if (model.totalsRow)
+      putStyle(this.getCell(was.bottom, col), edit.more.style);
   }
 
   /**
@@ -5355,6 +5377,18 @@ function rangeLinksOf(core: CoreWorksheet): [CellRange, string][] {
       found.push([where, link.ref]);
   }
   return found;
+}
+
+/**
+ * Gives a cell the parts of a column's style as they were read and
+ * checked, not read again: a getter could hand over something else.
+ */
+function putStyle(
+  cell: Cell,
+  style: readonly (readonly [string, unknown])[],
+): void {
+  for (const [part, value] of style)
+    (cell as unknown as Record<string, unknown>)[part] = value;
 }
 
 /** What a totals cell holds, said in a refusal. */

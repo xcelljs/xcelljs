@@ -291,11 +291,6 @@ describe('the table compat gives the core', () => {
     expect(() =>
       planTable(base({ columns: [{ name: 1 }], rows: [[1]] })),
     ).toThrow(/column 0 of a table must have a name/);
-    // A table with no data row is refused before its columns are read:
-    // Excel keeps one, and with no header row the range would run
-    // backwards (ExcelJS wrote `ref="A2:B1"`, measured 4.4.0,
-    // 2026-11-27).
-    expect(() => planTable(base({ rows: [] }))).toThrow(/no rows of data/);
   });
 });
 

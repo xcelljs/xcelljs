@@ -563,6 +563,108 @@ describe('tables API', () => {
     expect(bare.cell('A2').formula).toBe('SUBTOTAL(109,Bare[a])');
   });
 
+  it('keeps what the columns total where the row is not shown', async () => {
+    const { wb, ws } = filled(['a', 'b']);
+    ws.addTable({
+      name: 'T',
+      ref: 'A1:B4',
+      totalsRow: false,
+      columns: [
+        { name: 'a', totalsLabel: 'All' },
+        { name: 'b', totalsFunction: 'sum' },
+      ],
+    });
+    expect(ws.cell('B5').value).toEqual({ kind: 'empty' });
+    const back = (await Workbook.read(await wb.write())).sheets[0]!;
+    expect(back.tables[0]).toMatchObject({
+      totalsRow: false,
+      totals: [{ label: 'All' }, { function: 'sum' }],
+    });
+    back.setTableTotalsRow('T', true);
+    expect(back.cell('A5').value).toEqual({ kind: 'string', value: 'All' });
+    expect(back.cell('B5').formula).toBe('SUBTOTAL(109,T[b])');
+  });
+
+  it('leaves the totals reading the same cells once the table is gone', () => {
+    const made = (columns: readonly unknown[], sheet = 'S', name = 'T') => {
+      const ws = new Workbook().addSheet(sheet);
+      ws.cell('A2').value = 1;
+      ws.addTable({
+        name,
+        ref: 'A1:C4',
+        totalsRow: true,
+        columns: columns as never,
+      });
+      return ws;
+    };
+    const custom = (name: string, totalsFormula: string) => ({
+      name,
+      totalsFunction: 'custom',
+      totalsFormula,
+    });
+    // Columns spelled the way a reference has to spell them, and a sheet
+    // and a table of one name.
+    const ws = made(
+      [
+        { name: 'a]$&', totalsFunction: 'count' },
+        custom(' b', "MAX(Mine[ b],0)-SUM(Mine[[ b]],Mine[a']$&])"),
+        'c',
+      ],
+      'Mine',
+      'Mine',
+    );
+    expect(() => ws.removeTable('Mine')).toThrow(/Mine!B4 refers to it/);
+    const fine = made(
+      [
+        { name: 'a]$&', totalsFunction: 'count' },
+        custom(' b', "SUM(Mine[[ b]],Mine[a']$&])"),
+        'c',
+      ],
+      'Mine',
+      'Mine',
+    );
+    fine.removeTable('Mine');
+    expect(fine.cell('A4').formula).toBe('SUBTOTAL(103,Mine!$A$2:$A$3)');
+    expect(fine.cell('B4').formula).toBe('SUM(Mine!$B$2:$B$3,Mine!$A$2:$A$3)');
+    const spaced = made(
+      ['a', { name: 'b', totalsFunction: 'sum' }, 'c'],
+      'x y',
+    );
+    spaced.removeTable('T');
+    expect(spaced.cell('B4').formula).toBe("SUBTOTAL(109,'x y'!$B$2:$B$3)");
+
+    const headless = new Workbook().addSheet('S');
+    headless.addTable({
+      name: 'T',
+      ref: 'B2:B4',
+      headerRow: false,
+      totalsRow: true,
+      columns: [{ name: 'b', totalsFunction: 'sum' }],
+    });
+    headless.removeTable('T');
+    expect(headless.cell('B4').formula).toBe('SUBTOTAL(109,S!$B$2:$B$3)');
+
+    // What is more than a column read whole is not worked out, and then
+    // nothing of the sheet has changed.
+    for (const formula of [
+      'T[[#All],[b]]',
+      'COUNTIF(T[b],"T[b]")',
+      'ROWS(T)',
+    ]) {
+      const kept = made([
+        { name: 'a', totalsFunction: 'sum' },
+        custom('b', formula),
+        'c',
+      ]);
+      expect(() => kept.removeTable('T')).toThrow(/S!B4 refers to it/);
+      expect(kept.cell('A4').formula).toBe('SUBTOTAL(109,T[a])');
+    }
+    // A total that reads no table stays as it is.
+    const plain = made([custom('a', 'SUM(A2:A3)'), 'b', 'c']);
+    plain.removeTable('T');
+    expect(plain.cell('A4').formula).toBe('SUM(A2:A3)');
+  });
+
   it('keeps the totals cells and the part saying the same thing', async () => {
     const { wb, ws } = filled(['a', 'b']);
     ws.addTable({
@@ -581,11 +683,10 @@ describe('tables API', () => {
       /A5 is in the totals row of table "Sales"/,
     );
     expect(() => (ws.cell('B5').value = 42)).toThrow(WriteError);
-    // Its own SUBTOTAL names the table, so the row has to go first.
-    expect(() => ws.removeTable('Sales')).toThrow(/B5 refers to it/);
-    ws.cell('A5').clear();
-    ws.cell('B5').clear();
+    // Its own SUBTOTAL goes on adding up the same cells.
     expect(ws.removeTable('Sales')).toBe(true);
+    expect(ws.cell('A5').value).toEqual({ kind: 'string', value: 'Total' });
+    expect(ws.cell('B5').formula).toBe('SUBTOTAL(109,S!$B$2:$B$4)');
     expect(ws.cell('A4').value).toEqual({ kind: 'number', value: 40 });
     await wb.write();
   });
@@ -3969,18 +4070,28 @@ describe("a column's totals row", () => {
     expect(ws.whyTableTotalIsStuck('Other', 0, undefined)).toBeUndefined();
   });
 
-  it('turns down a total on a table with no totals row', () => {
-    const wb = new Workbook();
-    const ws = wb.addSheet('S');
-    ws.cell('A1').value = 'a';
-    ws.cell('A2').value = 1;
-    ws.addTable({ name: 'Flat', ref: 'A1:A2', columns: ['a'] });
-    expect(() =>
-      ws.setTableTotal('Flat', 0, { totalsFunction: 'sum' }),
-    ).toThrow(/has no totals row/);
-    expect(ws.whyTableTotalIsStuck('Flat', 0, undefined)).toMatch(
-      /has no totals row/,
-    );
+  it('keeps a total for a row the table does not show', async () => {
+    const made = new Workbook();
+    const sheet = made.addSheet('S');
+    sheet.cell('A1').value = 'a';
+    sheet.cell('A2').value = 1;
+    sheet.cell('A3').value = 'below';
+    sheet.addTable({ name: 'Flat', ref: 'A1:A2', columns: ['a'] });
+    // The same on a table read from a file.
+    for (const wb of [made, await Workbook.read(await made.write())]) {
+      const ws = wb.sheets[0]!;
+      const sum = { totalsFunction: 'sum' } as const;
+      expect(ws.whyTableTotalIsStuck('Flat', 0, sum)).toBeUndefined();
+      expect(ws.setTableTotal('Flat', 0, sum)).toBe(true);
+      expect(ws.cell('A3').value).toEqual({ kind: 'string', value: 'below' });
+      expect(ws.tables[0]).toMatchObject({
+        totalsRow: false,
+        totals: [{ function: 'sum' }],
+      });
+      ws.cell('A3').clear();
+      ws.setTableTotalsRow('Flat', true);
+      expect(ws.cell('A3').formula).toBe('SUBTOTAL(109,Flat[a])');
+    }
   });
 
   it('turns down a column it has not got', () => {

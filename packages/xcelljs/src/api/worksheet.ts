@@ -46,7 +46,9 @@ import {
   readSheetViews,
   writeSheetViews,
 } from '../codec/sheet-views';
+import { withoutTable } from '../codec/tables';
 import { filterButtons } from '../codec/tables';
+import { quoteSheetName } from '../codec/workbook';
 import { writeCsvBytes, writeCsvText } from '../csv';
 import {
   MAX_COLUMNS,
@@ -1043,15 +1045,15 @@ export class Worksheet {
   }
 
   /**
-   * Writes what one column puts in the totals row of a table that has one:
-   * its cell and the table part, which Excel keeps saying the same thing.
+   * Writes what one column puts in the totals row of a table: its cell and
+   * the table part, which Excel keeps saying the same thing. A table not
+   * showing the row keeps it in the part, for {@link setTableTotalsRow}.
    * `total` is the column's `totalsLabel`, `totalsFunction` or
    * `totalsFormula`, as {@link addTable} takes them; `undefined` leaves the
    * column totalling nothing and empties its cell, as clearing the cell in
    * Excel does. `column` is a name or a place from 0. Returns whether there
    * was a table by that name (ignoring case). Refused, changing nothing,
-   * when the table has no totals row, when the label and the function are
-   * both given, when a custom total comes without a formula, or when the
+   * when the label and the function are both given, when a custom total comes without a formula, or when the
    * formula the part holds now carries markup xcelljs does not model.
    */
   setTableTotal(
@@ -1067,6 +1069,10 @@ export class Worksheet {
       throw new WriteError(
         `cannot change the totals row of table "${model.name}": ${why}`,
       );
+    if (!model.totalsRow) {
+      this.part.tables.setTotal(model, index, planned);
+      return true;
+    }
     const row = model.ref.bottom;
     const col = model.ref.left + index;
     // Everything the write settles, before the part is touched.
@@ -1094,6 +1100,7 @@ export class Worksheet {
       const why = this.part.tables.whyTotalIsStuck(model, index, planned);
       if (why)
         return `cannot change the totals row of table "${model.name}": ${why}`;
+      if (!model.totalsRow) return undefined;
       const row = model.ref.bottom;
       const col = model.ref.left + index;
       this.part.checkCellWrite(row, col, value ?? { kind: 'empty' }, true);
@@ -1496,18 +1503,43 @@ export class Worksheet {
 
   /**
    * Removes a table (its cells stay). Returns whether there was one by that
-   * name (ignoring case). Refused while a formula or defined name refers to
-   * the table (`Sales[Q1]`): Excel would turn the reference into `#REF!`.
+   * name (ignoring case). Its totals row goes on adding up the same cells,
+   * by their addresses, as after Excel's Convert to Range. Refused while
+   * any other formula or a defined name refers to the table (`Sales[Q1]`):
+   * Excel would turn the reference into `#REF!`.
    */
   removeTable(name: string): boolean {
     const table = this.part.tables.find(name);
     if (!table) return false;
-    const where = this.workbook.document.tableReference(table, this.part);
+    const { ref, totalsRow } = table;
+    const totals = new Map<number, CellValue>();
+    if (totalsRow && !this.part.ns.strict)
+      for (let col = ref.left; col <= ref.right; col++) {
+        const value = this.part.cell(ref.bottom, col)?.value;
+        // One of a group, or the cell an array stands in, is more than
+        // its text; such a formula is left to be refused below.
+        if (value?.kind !== 'formula' || value.shared || value.array) continue;
+        const formula = withoutTable(
+          value.formula,
+          table,
+          quoteSheetName(this.name),
+        );
+        if (formula !== undefined && formula !== value.formula)
+          totals.set(col, { ...value, formula });
+      }
+    const where = this.workbook.document.tableReference(
+      table,
+      this.part,
+      (row, col) => row === ref.bottom && totals.has(col),
+    );
     if (where)
       throw new WriteError(
         `cannot remove table "${table.name}": ${where} refers to it, and Excel would turn the reference into #REF!`,
       );
+    for (const col of totals.keys()) this.part.checkEditable(ref.bottom, col);
     this.part.tables.remove(name);
+    for (const [col, value] of totals)
+      this.part.setCell(ref.bottom, col, value);
     return true;
   }
 
